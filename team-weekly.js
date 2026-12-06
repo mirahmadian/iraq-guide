@@ -51,11 +51,11 @@
   /* ── نسخه‌ی چاپی (PDF): A4 افقی، سرستون در هر صفحه تکرار می‌شود ── */
   function print(d) {
     const K = kinds(d), keep = d.head.map((h, i) => !XL_ONLY.includes(h) ? i : -1).filter(i => i >= 0);
-    const rot = i => K[i] === 'q' || K[i] === 'date', cls = i => K[i] === 'q' || K[i] === 'date' ? 'r' : K[i] === 'توضیح کلی' ? 'dsc' : K[i] === 'شرکت مجری' ? 'co' : '';
+    const rot = i => K[i] === 'q' || K[i] === 'date', cls = i => K[i] === 'q' || K[i] === 'date' ? 'wk-r' : K[i] === 'توضیح کلی' ? 'wk-dsc' : K[i] === 'شرکت مجری' ? 'wk-co' : '';
     const box = document.createElement('div'); box.id = 'wk-print'; box.dir = 'rtl';
-    box.innerHTML = `<div class="wp-b">به نام خدا</div><div class="wp-t">${esc(d.title)} &nbsp; <b>${esc(d.manager)}</b></div>
+    box.innerHTML = `<div class="wk-b">به نام خدا</div><div class="wk-t">${esc(d.title)} &nbsp; <b>${esc(d.manager)}</b></div>
       <table><thead><tr><th>ردیف</th>${keep.map(i => `<th class="${cls(i)}">${rot(i) ? `<span>${esc(d.head[i])}</span>` : esc(d.head[i])}</th>`).join('')}</tr></thead>
-      <tbody>${d.rows.map((r, n) => `<tr${n % 2 ? ' class="bd"' : ''}><td>${fa(n + 1)}</td>${keep.map(i => `<td class="${cls(i)}">${rot(i) && r[i] !== '' ? `<span>${esc(r[i])}</span>` : esc(r[i])}</td>`).join('')}</tr>`).join('')
+      <tbody>${d.rows.map((r, n) => `<tr${n % 2 ? ' class="wk-bd"' : ''}><td>${fa(n + 1)}</td>${keep.map(i => `<td class="${cls(i)}">${rot(i) && r[i] !== '' ? `<span>${esc(r[i])}</span>` : esc(r[i])}</td>`).join('')}</tr>`).join('')
         || `<tr><td colspan="${keep.length + 1}">برای این هفته هنوز گزارشی ثبت نشده است.</td></tr>`}</tbody></table>`;
     /* روی صفحه دیده نمی‌شود (فقط در چاپ)؛ اگر afterprint نیامد، چاپ بعدی نسخه‌ی قبلی را برمی‌دارد */
     const old = document.getElementById('wk-print'); if (old) old.remove();
