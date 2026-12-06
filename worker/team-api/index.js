@@ -1317,7 +1317,7 @@ async function api(req, url, u) {
       for (const o of owners) {
         const x = known.get(o.nid);
         if (x && x.region_id !== R) fail(400, x.role === 'fm'
-          ? `«${x.name}» (کد ملی ${o.nid}، شیت «${o.s.sheet}») الان مدیر ثابت «${await regionName(x.region_id) || 'بدون منطقه'}» است. اول او را از تب «مدیران ثابت» ← «🔀 آوردن از منطقه‌ی دیگر» به این منطقه بیاورید، بعد دوباره وارد کنید.`
+          ? `«${x.name}» (کد ملی ${o.nid}، شیت «${o.s.sheet}») الان مدیر ثابت «${await regionName(x.region_id) || 'بدون منطقه'}» است. از مدیر منطقه‌ی قبلی بخواهید او را با «🔀 انتقال» به این منطقه بفرستد، یا از ${await leadLabel()} بخواهید منتقلش کند؛ بعد اکسل را دوباره وارد کنید.`
           : `کد ملی ${o.nid} در منطقه‌ی دیگری ثبت شده است.`);
         if (x && x.role === 'super') fail(400, `کد ملی ${o.nid} مال مدیر سامانه است.`);
       }
@@ -1378,9 +1378,10 @@ async function api(req, url, u) {
       const t = await one("SELECT * FROM users WHERE id = ? AND region_id = ? AND role = 'fm'", +mm[1], R); if (!t) fail(404, 'این مدیر ثابت در این منطقه پیدا نشد.');
       const b = await body(); return transferFm(t, +b.region_id, null, u.id);
     }
-    /* آوردن مدیر ثابتی که حسابش در منطقه‌ی دیگر است (با کد ملی): بار اول فقط نام و منطقه‌اش برمی‌گردد تا تأیید شود */
+    /* آوردن مدیر ثابتی که حسابش در منطقه‌ی دیگر است (با کد ملی): فقط سرپرست مناطق (یا مدیر سامانه)، تا کسی بی‌خبر از منطقه‌ی دیگر برداشته نشود.
+       بار اول فقط نام و منطقه‌اش برمی‌گردد تا تأیید شود */
     if (p === '/api/admin/users/pull' && m === 'POST') {
-      need('fm');
+      if (u.role !== 'super') fail(403, `آوردن مدیر ثابت از منطقه‌ی دیگر فقط با ${await leadLabel()} است؛ یا مدیر منطقه‌ی قبلی او را از «🔀 انتقال» به این منطقه بفرستد.`);
       const b = await body(), nid = nidNormalize(b.nid); if (!nidValid(nid)) fail(400, 'کد ملی معتبر نیست.');
       const t = await one('SELECT * FROM users WHERE nid = ?', nid);
       if (!t) fail(404, 'حسابی با این کد ملی نیست؛ از «افزودن دستی» بسازید.');

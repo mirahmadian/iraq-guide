@@ -359,11 +359,11 @@ function renderUsers() {
         <div class="field" style="flex:1 1 150px"><label class="label" for="nu-pw">رمز (خالی = رمز تصادفی)</label><input id="nu-pw" maxlength="60" autocomplete="new-password"></div><button class="btn" type="submit">افزودن</button></div>
       <p class="hint">نام کاربری هر نفر کد ملی اوست. اگر رمز را خودتان بنویسید (دست‌کم ۶ کاراکتر)، همان می‌ماند؛ اگر خالی بگذارید، یک رمز تصادفی ساخته می‌شود. مدیر ثابت با همین رمز وارد می‌شود و لازم نیست عوضش کند.</p>
       <span class="err" id="nu-err"></span></form>
-    <form class="card" id="pull" novalidate><div class="card-h"><h2>🔀 آوردن از منطقه‌ی دیگر</h2></div>
+    ${A.me.role === 'super' || !canDo('fm') ? '' : '<!--'}<form class="card" id="pull" novalidate><div class="card-h"><h2>🔀 آوردن از منطقه‌ی دیگر</h2></div>
       <p class="hint">مدیر ثابتی که در منطقه یا شهر دیگری حساب دارد، با همان حساب (همان کد ملی و رمز) به این منطقه می‌آید؛ لازم نیست حذف یا غیرفعال شود. گزارش‌های قبلی‌اش در منطقه‌ی قبلی می‌ماند و دوره‌ی فعالش در «عوامل» هم به این منطقه می‌آید.</p>
       <div class="row" style="align-items:flex-end"><div class="field" style="flex:1 1 160px"><label class="label" for="pl-nid">کد ملی</label><input id="pl-nid" inputmode="numeric" maxlength="12"></div>
         <div class="field" style="flex:1 1 120px"><label class="label" for="pl-sheet">نام شیت در اکسل این منطقه (اختیاری)</label><input id="pl-sheet" maxlength="60" dir="ltr"></div><button class="btn" type="submit">جستجو</button></div>
-      <div id="pl-ok"></div><span class="err" id="pl-err"></span></form>${canDo('fm') ? '' : '-->'}`;
+      <div id="pl-ok"></div><span class="err" id="pl-err"></span></form>${A.me.role === 'super' || !canDo('fm') ? '' : '-->'}${canDo('fm') ? '' : '-->'}`;
   if (!canDo('fm')) { m.querySelectorAll('[data-uname],[data-upw],[data-ureset],[data-uact],[data-uclr],[data-uxfer]').forEach(x => { x.disabled = true; }); m.querySelectorAll('[data-usheet]').forEach(x => { if (!x.dataset.unameFixed) x.disabled = true; }); }
   m.querySelector('#u-x').onclick = () => {
     const st = u => !u.active ? 'غیرفعال' : !u.last_login ? 'هنوز وارد نشده' : 'فعال', reg = A.opts.region ? A.opts.regionName : (A.me.city && !A.me.region.includes(A.me.city) ? `${A.me.city} - ${A.me.region}` : A.me.region);
