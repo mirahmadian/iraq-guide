@@ -68,10 +68,20 @@ async function checkPassword(u, pw) {
 const tempPassword = () => String(100000 + (new Uint32Array(rand(4).buffer)[0] % 900000));
 
 /* ── sessions (the app keeps the token, the DB keeps its hash) ── */
-async function createSession(userId) {
+/* سابقه‌ی ورود: فقط ۱۰ ورود آخر هر کاربر (زمان، روش ورود، نوع دستگاه و شهر تقریبی؛ IP نگه داشته نمی‌شود) */
+function deviceOf(req) {
+  const ua = req.headers.get('user-agent') || '';
+  const os = /iPhone/.test(ua) ? 'آیفون' : /iPad/.test(ua) ? 'آیپد' : /Android/.test(ua) ? 'اندروید' : /Windows/.test(ua) ? 'ویندوز' : /Mac OS X|Macintosh/.test(ua) ? 'مک' : /Linux/.test(ua) ? 'لینوکس' : '';
+  const br = /Bale/i.test(ua) ? 'بله' : /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+  const city = (req.cf && (req.cf.city || req.cf.country)) || '';
+  return [os, br].filter(Boolean).join(' · ').slice(0, 60) + (city ? ' — ' + String(city).slice(0, 40) : '');
+}
+async function createSession(userId, req, how) {
   const tok = hex(rand(32)), now = Date.now();
   await DB.batch([prep('INSERT INTO sessions (tok, user_id, exp) VALUES (?, ?, ?)', hex(await sha(tok)), userId, now + SESSION_DAYS * 864e5),
-    prep('UPDATE users SET last_login = ? WHERE id = ?', now, userId)]);
+    prep('UPDATE users SET last_login = ? WHERE id = ?', now, userId),
+    prep('INSERT INTO logins (user_id, at, how, device) VALUES (?, ?, ?, ?)', userId, now, how || '', req ? deviceOf(req) : ''),
+    prep('DELETE FROM logins WHERE user_id = ?1 AND id NOT IN (SELECT id FROM logins WHERE user_id = ?1 ORDER BY id DESC LIMIT 10)', userId)]);
   return tok;
 }
 async function sessionUser(tok) {
@@ -741,13 +751,13 @@ async function api(req, url, u) {
     if (await throttled(key)) fail(429, 'تعداد تلاش‌ها زیاد بود. ۱۵ دقیقه‌ی دیگر امتحان کنید.');
     const usr = await one('SELECT * FROM users WHERE nid = ?', nid);
     if (!usr || !usr.active || !await checkPassword(usr, String(b.password || ''))) { await failed(key); fail(401, 'کد ملی یا رمز درست نیست.'); }
-    return { ok: true, token: await createSession(usr.id), me: await meOf(usr) };
+    return { ok: true, token: await createSession(usr.id, req, 'رمز'), me: await meOf(usr) };
   }
   if (p === '/api/passkey/login-options' && m === 'POST') { const b = await body(); return loginOptions(nidNormalize(b.nid)); }
   if (p === '/api/passkey/login' && m === 'POST') {
     const b = await body(); let usr;
     try { usr = await loginVerify(b); } catch (e) { fail(401, e.message); }
-    return { ok: true, token: await createSession(usr.id), me: await meOf(usr) };
+    return { ok: true, token: await createSession(usr.id, req, 'اثر انگشت'), me: await meOf(usr) };
   }
   /* ورود مستقیم مدیر اصلی از پنل مدیریت در تب تازه: کلید GitHub فقط در تب پنل است، پس پنل با آن یک کد یک‌بارمصرف ۱۰ دقیقه‌ای می‌گیرد
      و در # لینک می‌گذارد (# به سرور فرستاده نمی‌شود)؛ team.html در تب تازه کد را با یک نشست عوض می‌کند. فقط هش کد نگه داشته می‌شود. */
@@ -766,7 +776,7 @@ async function api(req, url, u) {
     if (!ok) { await failed(key); fail(401, 'لینک ورود منقضی یا قبلاً استفاده شده است. در پنل مدیریت دوباره روی «سامانه پایش خدمات» بزنید.'); }
     let usr = await one("SELECT * FROM users WHERE nid = 'owner'");
     if (!usr) usr = await one("INSERT INTO users (region_id, role, nid, name, must_change, created) VALUES (NULL, 'super', 'owner', 'مدیر اصلی برنامه', 0, ?) RETURNING *", Date.now());
-    return { ok: true, token: await createSession(usr.id), me: await meOf(usr) };
+    return { ok: true, token: await createSession(usr.id, req, 'پنل مدیریت'), me: await meOf(usr) };
   }
   if (p === '/api/owner-login' && m === 'POST') {
     const b = await body(), key = await tryKey(req, 'owner');
@@ -774,7 +784,7 @@ async function api(req, url, u) {
     if (!await ownerToken(String(b.gh || ''))) { await failed(key); fail(401, 'کلید مدیر اصلی تأیید نشد. دوباره وارد پنل مدیریت شوید.'); }
     let usr = await one("SELECT * FROM users WHERE nid = 'owner'");
     if (!usr) usr = await one("INSERT INTO users (region_id, role, nid, name, must_change, created) VALUES (NULL, 'super', 'owner', 'مدیر اصلی برنامه', 0, ?) RETURNING *", Date.now());
-    return { ok: true, token: await createSession(usr.id), me: await meOf(usr) };
+    return { ok: true, token: await createSession(usr.id, req, 'پنل مدیریت'), me: await meOf(usr) };
   }
   if (p === '/api/logout' && m === 'POST') { await endSession(bearer(req, url)); return { ok: true }; }
 
@@ -1030,6 +1040,15 @@ async function api(req, url, u) {
         FROM users x LEFT JOIN regions r ON r.id = x.region_id LEFT JOIN users c ON c.id = x.created_by
         WHERE x.id != ?1 AND x.nid != 'owner' AND (?2 = 0 OR x.region_id = ?2) AND (?3 = 1 OR x.role != 'super') ORDER BY x.role = 'super' DESC, r.city, r.name, x.role DESC, x.name`, u.id, rid, isFull(u) ? 1 : 0);
     }
+    /* ۱۰ ورود آخر مدیران منطقه و مدیران ثابت (همان کسانی که در «همه‌ی کاربران» دیده می‌شوند) و خود سرپرست، اول فهرست */
+    if (p === '/api/super/logins' && m === 'GET') {
+      const people = await all(`SELECT x.id, x.role, x.lead, x.name, x.active, x.last_login, x.region_id, r.name AS region, r.city
+        FROM users x LEFT JOIN regions r ON r.id = x.region_id
+        WHERE x.nid != 'owner' AND (?2 = 1 OR x.role != 'super' OR x.id = ?1) ORDER BY x.id != ?1, x.last_login IS NULL, x.last_login DESC`, u.id, isFull(u) ? 1 : 0);
+      const L = await all('SELECT user_id, at, how, device FROM logins ORDER BY id DESC'), by = {};
+      for (const l of L) (by[l.user_id] ||= []).push({ at: l.at, how: l.how, device: l.device });
+      return people.map(x => ({ ...x, logins: by[x.id] || [] }));
+    }
     if (p === '/api/super/form') {
       if (m === 'GET') return { ...(await formOf()), _roles: await allStaffRoles() };
       if (m === 'PUT') { const f = validForm(await body(512 * 1024)); await run("INSERT OR REPLACE INTO team_cfg (k, v) VALUES ('form', ?)", JSON.stringify(f)); return { ...f, _roles: await allStaffRoles() }; }
@@ -1234,7 +1253,7 @@ async function api(req, url, u) {
       if (mm[2] === 'delete') {
         const used = (await one('SELECT (SELECT COUNT(*) FROM reports WHERE user_id = ?1) + (SELECT COUNT(*) FROM notes WHERE user_id = ?1) + (SELECT COUNT(*) FROM media WHERE user_id = ?1) AS n', t.id)).n;
         if (used) fail(400, 'این نفر گزارش یا پیام ثبت کرده و حذفش سابقه را خراب می‌کند. به‌جای حذف، غیرفعالش کنید.');
-        await DB.batch([prep('UPDATE users SET created_by = NULL WHERE created_by = ?', t.id), prep('DELETE FROM users WHERE id = ?', t.id)]);
+        await DB.batch([prep('UPDATE users SET created_by = NULL WHERE created_by = ?', t.id), prep('DELETE FROM logins WHERE user_id = ?', t.id), prep('DELETE FROM users WHERE id = ?', t.id)]);
         return { ok: true };
       }
     }

@@ -3,7 +3,7 @@
 /* مدیر سامانه: همه‌ی مناطق، مدیران منطقه و همه‌ی کاربرانی که ساخته‌اند */
 let app;
 const U = { me: null, tab: 'regions', O: null, users: null, region: 0, temp: null };
-const TABS = [['regions', '🗺️ مناطق'], ['quality', '⭐ کیفیت هتل‌ها'], ['cos', '🏢 شرکت‌ها'], ['form', '🧩 فرم‌ساز'], ['users', '👥 همه‌ی کاربران'], ['daily', '📝 گزارش روزانه'], ['evals', '⭐ ارزشیابی‌ها'], ['hinfo', '🏨 اطلاعات هتل‌ها'], ['guide', '📘 راهنما'], ['account', '🔐 حساب من']];
+const TABS = [['regions', '🗺️ مناطق'], ['quality', '⭐ کیفیت هتل‌ها'], ['cos', '🏢 شرکت‌ها'], ['form', '🧩 فرم‌ساز'], ['users', '👥 همه‌ی کاربران'], ['logins', '🕘 ورودها'], ['daily', '📝 گزارش روزانه'], ['evals', '⭐ ارزشیابی‌ها'], ['hinfo', '🏨 اطلاعات هتل‌ها'], ['guide', '📘 راهنما'], ['account', '🔐 حساب من']];
 /* سرپرستی که خودش هم هتل دارد (منطقه و شیت روی حسابش)، تب «هتل‌های من» هم دارد */
 const tabs = () => { const T = U.me.owner ? TABS.filter(t => t[0] !== 'account') : TABS.slice(); if (U.me.lead && U.me.region_id) T.splice(T.length - 1, 0, ['mine', '🏨 هتل‌های من']); return T; };
 
@@ -20,7 +20,7 @@ function go(tab) {
   U.tab = tab;
   app.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
   main().innerHTML = '<div class="empty"><span class="spin"></span>در حال بارگذاری…</div>';
-  ({ quality: () => loadQuality(), cos: () => { CO.d = null; cosStart(() => loadCompanies()); }, regions: loadRegions, users: loadUsers, daily: async () => { try { if (!U.O) U.O = await api('/api/super/overview'); } catch (e) { return toast(e.message, true); } renderDailyAll(main(), U.O.regions); }, evals: () => renderEvals(main()), hinfo: async () => { try { if (!U.O) U.O = await api('/api/super/overview'); } catch (e) { return toast(e.message, true); } renderHinfoAll(main(), '/api/super/hinfo', U.O.regions); }, guide: () => renderGuide(main(), 'lead', leadL()), form: () => fbStart(U.me), account: () => renderAccount(main(), U.me, () => go('regions')) })[tab]();
+  ({ quality: () => loadQuality(), cos: () => { CO.d = null; cosStart(() => loadCompanies()); }, regions: loadRegions, users: loadUsers, logins: loadLogins, daily: async () => { try { if (!U.O) U.O = await api('/api/super/overview'); } catch (e) { return toast(e.message, true); } renderDailyAll(main(), U.O.regions); }, evals: () => renderEvals(main()), hinfo: async () => { try { if (!U.O) U.O = await api('/api/super/overview'); } catch (e) { return toast(e.message, true); } renderHinfoAll(main(), '/api/super/hinfo', U.O.regions); }, guide: () => renderGuide(main(), 'lead', leadL()), form: () => fbStart(U.me), account: () => renderAccount(main(), U.me, () => go('regions')) })[tab]();
 }
 const leadL = () => (U.O && U.O.leadLabel) || U.me.leadLabel || 'سرپرست مناطق';
 setLeadLabelFn(() => leadL());
@@ -37,6 +37,37 @@ function tempHTML(list) {
     <div class="tbl-wrap"><table><thead><tr><th>نام</th><th>کد ملی (نام کاربری)</th><th>رمز</th></tr></thead><tbody>${list.map(c => `<tr><td>${esc(c.name)}</td><td class="num">${faS(c.nid)}</td><td><b dir="ltr" style="font-family:monospace;font-size:16px;letter-spacing:1px">${esc(c.password)}</b> <button type="button" class="btn small ghost" data-copy="${esc(c.password)}">📋 کپی</button>${c.temporary ? ' <span class="dim">(موقت)</span>' : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 const wireTemp = m => { const x = m.querySelector('#tmp-x'); if (x) x.onclick = () => { U.temp = null; go(U.tab); }; };
+
+/* ═════════ ورودها: ۱۰ ورود آخر هر مدیر منطقه و مدیر ثابت (فقط مدیر سامانه و سرپرست مناطق) ═════════ */
+const LG = { d: null, q: '', role: '', region: '', open: {} };
+const fmtLogin = t => new Intl.DateTimeFormat('fa-IR-u-ca-persian', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Baghdad' }).format(t);
+async function loadLogins() { try { LG.d = await api('/api/super/logins'); } catch (e) { return toast(e.message, true); } LG.open = {}; if (U.tab === 'logins') renderLogins(); }
+function renderLogins() {
+  const m = main(), D = LG.d || [], q = LG.q.trim();
+  const regs = [...new Map(D.filter(x => x.region_id).map(x => [x.region_id, { id: x.region_id, name: x.region, city: x.city }])).values()].sort((a, b) => regLabel(a).localeCompare(regLabel(b), 'fa'));
+  const L = D.filter(x => (!LG.role || (LG.role === 'lead' ? x.lead : x.role === LG.role && !x.lead)) && (!LG.region || x.region_id === +LG.region) && (!q || x.name.includes(q)));
+  const rows = L.map(x => {
+    const n = x.logins.length, open = LG.open[x.id];
+    const last = x.last_login ? fmtLogin(x.last_login) : '<span class="pill warn">هنوز وارد نشده</span>';
+    const sub = open ? `<tr class="lg-sub"><td colspan="6">${n ? `<ol class="lg-list">${x.logins.map(l => `<li><b>${esc(fmtLogin(l.at))}</b>${l.how ? ` <span class="pill mute">${esc(l.how)}</span>` : ''}${l.device ? ` <span class="dim">${esc(l.device)}</span>` : ''}</li>`).join('')}</ol>` : '<p class="dim" style="margin:6px 0">ورودی از زمان راه‌اندازی این بخش ثبت نشده است.</p>'}</td></tr>` : '';
+    return `<tr><td><b>${esc(x.name)}</b>${x.id === U.me.id ? ' <span class="pill info">خودم</span>' : ''}${x.active ? '' : ' <span class="pill bad">غیرفعال</span>'}</td><td>${roleTag(x.role, x.lead)}</td><td>${x.region_id ? esc(regLabel({ name: x.region || '', city: x.city })) : '<span class="dim">—</span>'}</td>
+      <td>${last}</td><td class="num">${fa(n)}</td><td><button class="btn small ghost" data-lg="${x.id}">${open ? '▲ بستن' : '▼ ۱۰ ورود آخر'}</button></td></tr>${sub}`;
+  }).join('');
+  m.innerHTML = `<div class="card"><div class="card-h"><h2>🕘 ورود کاربران به سامانه</h2><button class="btn small ghost" id="lg-re">↻ تازه کردن</button></div>
+    <p class="hint">زمان هر ورود به وقت عراق، با روش ورود (رمز، اثر انگشت) و نوع دستگاه و شهر تقریبی. برای هر نفر فقط ۱۰ ورود آخر نگه داشته می‌شود. ورودهای خودتان هم اول فهرست است. این بخش را فقط مدیر سامانه و ${esc(leadL())} می‌بینند.</p>
+    <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
+      <input id="lg-q" placeholder="جستجوی نام" value="${esc(LG.q)}" style="max-width:200px">
+      <select id="lg-role"><option value="">همه‌ی نقش‌ها</option><option value="region" ${LG.role === 'region' ? 'selected' : ''}>مدیر منطقه</option><option value="fm" ${LG.role === 'fm' ? 'selected' : ''}>مدیر ثابت</option>${full() ? `<option value="lead" ${LG.role === 'lead' ? 'selected' : ''}>${esc(leadL())}</option>` : ''}</select>
+      <select id="lg-reg"><option value="">همه‌ی مناطق</option>${regs.map(r => `<option value="${r.id}" ${+LG.region === r.id ? 'selected' : ''}>${esc(regLabel(r))}</option>`).join('')}</select>
+      <span class="dim">${fa(L.length)} نفر</span></div>
+    <div class="tbl-wrap"><table><thead><tr><th>نام</th><th>نقش</th><th>منطقه</th><th>آخرین ورود</th><th>ورود ثبت‌شده</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="empty">کسی پیدا نشد.</td></tr>'}</tbody></table></div></div>`;
+  const q1 = m.querySelector('#lg-q');
+  q1.oninput = () => { LG.q = q1.value; const at = q1.selectionStart; renderLogins(); const i = main().querySelector('#lg-q'); i.focus(); i.setSelectionRange(at, at); };
+  m.querySelector('#lg-role').onchange = e => { LG.role = e.target.value; renderLogins(); };
+  m.querySelector('#lg-reg').onchange = e => { LG.region = e.target.value; renderLogins(); };
+  m.querySelector('#lg-re').onclick = () => { main().innerHTML = '<div class="empty"><span class="spin"></span>در حال بارگذاری…</div>'; loadLogins(); };
+  m.querySelectorAll('[data-lg]').forEach(b => b.onclick = () => { LG.open[b.dataset.lg] = !LG.open[b.dataset.lg]; renderLogins(); });
+}
 
 /* ═════════ regions ═════════ */
 async function loadRegions() { try { U.O = await api('/api/super/overview'); } catch (e) { return toast(e.message, true); } if (U.tab === 'regions') renderRegions(); }

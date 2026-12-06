@@ -342,3 +342,6 @@ label.row>input[type=checkbox]{width:auto;flex:none;margin:0}.pk-ed label.row{fl
 .btn.xl:hover{background:#185C37}
 .btn.xl:disabled{opacity:.6}
 .btn.xl .xl-i{flex:none}
+/* ورودها */
+.lg-list{margin:6px 0;padding-inline-start:22px;line-height:2}
+.lg-sub td{background:var(--surface)}

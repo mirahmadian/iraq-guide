@@ -116,3 +116,6 @@ CREATE TABLE IF NOT EXISTS hsug_photo (sug_id INTEGER PRIMARY KEY, data TEXT NOT
 CREATE TABLE IF NOT EXISTS hotel_link (region_id INTEGER NOT NULL, hotel TEXT NOT NULL, hotel_id TEXT NOT NULL, user_id INTEGER, t INTEGER, PRIMARY KEY (region_id, hotel));
 CREATE TABLE IF NOT EXISTS hotel_confirm (id INTEGER PRIMARY KEY, hotel_id TEXT NOT NULL, ok INTEGER NOT NULL, note TEXT, user_id INTEGER, user_name TEXT, t INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS hotel_confirm_h ON hotel_confirm (hotel_id, t);
+-- ۱۰ ورود آخر هر کاربر (برای سرپرست مناطق؛ بقیه با هر ورود تازه پاک می‌شود)
+CREATE TABLE IF NOT EXISTS logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, how TEXT, device TEXT);
+CREATE INDEX IF NOT EXISTS logins_u ON logins (user_id, id);
