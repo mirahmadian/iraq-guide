@@ -1,12 +1,13 @@
 'use strict';
 /* اکسل سامانه نواقص هتل‌ها روی دستگاه خود کاربر خوانده و ساخته می‌شود (سرور Cloudflare فقط داده‌ی آماده می‌گیرد و می‌دهد).
    کتابخانه‌ی SheetJS فقط وقتی لازم شد بار می‌شود. همان قواعد excel.js سرور قدیم (188). */
-const XLSX_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+/* نسخه‌ی رنگی SheetJS (xlsx-js-style، همان 0.18.5) روی خود سایت؛ CSP صفحه اسکریپت از سایت دیگر را اجازه نمی‌دهد */
+const XLSX_SRC = 'vendor/xlsx-style.js';
 let xlsxP = null;
 function loadXlsx() {
   if (window.XLSX) return Promise.resolve(window.XLSX);
   return xlsxP = xlsxP || new Promise((res, rej) => {
-    const s = document.createElement('script'); s.src = XLSX_SRC; s.crossOrigin = 'anonymous';
+    const s = document.createElement('script'); s.src = XLSX_SRC;
     s.onload = () => window.XLSX ? res(window.XLSX) : rej(new Error('ابزار اکسل بار نشد.'));
     s.onerror = () => { xlsxP = null; s.remove(); rej(new Error('ابزار خواندن اکسل بار نشد. اینترنت را بررسی کنید و دوباره امتحان کنید.')); };
     document.head.appendChild(s);

@@ -366,3 +366,26 @@ label.row>input[type=checkbox]{width:auto;flex:none;margin:0}.pk-ed label.row{fl
 @media print{.noprint,.tabs,header.top .btn{display:none!important}.card{break-inside:avoid}}
 .vr-list{display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:10px}
 .vr-city{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+/* گزارش هفتگی (قالب سرپرست مناطق): فقط در چاپ/PDF، A4 افقی */
+#wk-print{display:none}
+@media print{
+  @page{size:A4 landscape;margin:7mm}
+  body.wk-printing>*:not(#wk-print){display:none!important}
+  body.wk-printing{background:#fff}
+  body.wk-printing #wk-print{display:block;color:#000;font-size:8.5pt;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #wk-print .wp-b{text-align:center;font-size:9pt}
+  #wk-print .wp-t{text-align:center;font-weight:700;font-size:11pt;margin:2px 0 6px}
+  #wk-print .wp-t b{color:#1F3FBF}
+  #wk-print table{width:100%;border-collapse:collapse;table-layout:auto}
+  #wk-print thead{display:table-header-group}
+  #wk-print tr{break-inside:avoid;page-break-inside:avoid}
+  #wk-print th,#wk-print td{border:1px solid #8c8c8c;padding:3px 2px;text-align:center;vertical-align:middle}
+  #wk-print th{background:#FCE4D6;font-weight:600}
+  #wk-print tr.bd td{background:#E9EFF7}
+  #wk-print .r{width:1.6em;padding:4px 1px}
+  #wk-print .r span{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;display:inline-block;max-height:46mm}
+  #wk-print th.r{vertical-align:bottom;height:44mm}
+  #wk-print th.r span{white-space:normal}
+  #wk-print .dsc{min-width:34mm;max-width:52mm;text-align:center}
+  #wk-print .co{max-width:24mm}
+}

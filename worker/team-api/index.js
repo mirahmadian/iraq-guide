@@ -1709,6 +1709,38 @@ async function api(req, url, u) {
       const r = await canSeeReport(u, +mm[1]);
       return { notes: await notesOf(r.id), media: await mediaOf(r.entry_id, r.user_id) };
     }
+    /* گزارش هفتگی با قالب سرپرست مناطق (RepotHaftehV7): هر گزارش ثبت‌شده یک ردیف؛ صفحه اکسل و PDF را خودش می‌سازد */
+    if (p === '/api/admin/weekly' && m === 'GET') {
+      const wid = +url.searchParams.get('week'), w = await one('SELECT * FROM weeks WHERE id = ? AND region_id = ?', wid, R); if (!w) fail(404, 'هفته پیدا نشد');
+      const reg = await one('SELECT name, city FROM regions WHERE id = ?', R);
+      const mgr = await one("SELECT id, name FROM users WHERE region_id = ? AND (role = 'region' OR lead = 1) AND active = 1 ORDER BY lead", R);
+      const reps = await all(`SELECT r.id AS rid, r.user_id AS uid, r.descr, r.updated, u.name AS person, e.hotel, e.company, e.siyahe, e.d_in, e.d_out, e.pilgrims, e.row_no
+        FROM reports r JOIN users u ON u.id = r.user_id JOIN entries e ON e.id = r.entry_id WHERE e.week_id = ?`, wid);
+      const its = await all('SELECT i.report_id, i.qid, i.question, i.answer_label, i.is_defect, i.result FROM items i JOIN reports r ON r.id = i.report_id JOIN entries e ON e.id = r.entry_id WHERE e.week_id = ?', wid);
+      const qs = (await formOf(R)).sections.flatMap(s => s.questions), cookQ = qs.find(q => q.pick && q.pick.role === 'آشپز');
+      const cols = qs.filter(q => q !== cookQ).map(q => ({ id: q.id, t: q.text.trim() }));
+      for (const i of its) if (i.qid !== cookQ?.id && !cols.find(c => c.id === i.qid)) cols.push({ id: i.qid, t: (i.question || i.qid).trim() });   /* سؤالی که بعداً از فرم حذف شده */
+      const byRep = new Map(); for (const i of its) { if (!byRep.has(i.report_id)) byRep.set(i.report_id, new Map()); byRep.get(i.report_id).set(i.qid, i); }
+      const cell = i => !i ? '' : i.is_defect ? `${i.answer_label} ⚠ (${RESULT[i.result] || 'ثبت نشده'})` : i.answer_label;
+      /* ترتیب: اول مدیر منطقه، بعد مدیران ثابت به ترتیب ردیف‌هایشان در اکسل هفتگی؛ هتل‌های هر نفر هم به همان ترتیب، بعد تاریخ ورود */
+      const minOf = (k, x) => Math.min(...reps.filter(r => k(r) === k(x)).map(r => r.row_no));
+      const pk = r => r.uid, hk = r => r.uid + '|' + normName(r.hotel);
+      reps.sort((a, b) => (b.uid === mgr?.id) - (a.uid === mgr?.id) || minOf(pk, a) - minOf(pk, b) || minOf(hk, a) - minOf(hk, b) || String(a.d_in).localeCompare(String(b.d_in)) || a.row_no - b.row_no);
+      const RRm = await ratingsOf([wid]);
+      const rrOf = h => { const x = RRm.get(R + '|' + normName(h)), i = x && x.list[0]; return i ? [persianDigits(i.stars) + ' از ۵', [i.tags.join('، '), i.note].filter(Boolean).join(' — ')] : ['', '']; };
+      const rows = reps.map(r => {
+        const mm_ = byRep.get(r.rid) || new Map(), defs = [...mm_.values()].filter(i => i.is_defect), open = defs.filter(i => i.result !== 'fixed').length;
+        return [r.person, r.hotel, r.company || '', r.siyahe || '', persianDigits(r.d_in || ''), persianDigits(r.d_out || ''), r.pilgrims ?? '',
+          defs.length ? `${persianDigits(defs.length)} نقص` : 'بدون نقص', defs.length ? (open ? `${persianDigits(open)} باز` : 'همه رفع شد') : '',
+          cookQ ? cell(mm_.get(cookQ.id)) : '', r.descr || '', ...cols.map(c => cell(mm_.get(c.id))), faDate(r.updated), ...rrOf(r.hotel)];
+      });
+      const mname = mgr?.name || u.name;
+      return { city: reg.city || '', region: reg.name, week: w.title, manager: mname,
+        title: `گزارش مدیر منطقه و مدیران ثابت هتل های ${reg.city || reg.name} مربوط به  ${w.title}`,
+        file: `گزارش هفتگی ${reg.city ? reg.city + ' ' : ''}${reg.name} ${w.title}`,
+        head: ['مدیر ثابت', 'هتل', 'شرکت مجری', 'شرکت سیاحه', 'ورود کاروان', 'خروج کاروان', 'تعداد زائر', 'نتیجه گزارش', 'نقص‌های باز', 'آشپز', 'توضیح کلی', ...cols.map(c => c.t), 'آخرین به‌روزرسانی', 'امتیاز مدیر منطقه به هتل', 'ملاحظات مدیر منطقه'],
+        nq: cols.length, rows };
+    }
     /* rows of the defects Excel; the page builds the .xlsx file itself */
     if (p === '/api/admin/export' && m === 'GET') {
       const wid = +url.searchParams.get('week'), w = await one('SELECT * FROM weeks WHERE id = ? AND region_id = ?', wid, R); if (!w) fail(404, 'هفته پیدا نشد');
