@@ -749,6 +749,25 @@ async function api(req, url, u) {
     try { usr = await loginVerify(b); } catch (e) { fail(401, e.message); }
     return { ok: true, token: await createSession(usr.id), me: await meOf(usr) };
   }
+  /* ورود مستقیم مدیر اصلی از پنل مدیریت در تب تازه: کلید GitHub فقط در تب پنل است، پس پنل با آن یک کد یک‌بارمصرف ۱۰ دقیقه‌ای می‌گیرد
+     و در # لینک می‌گذارد (# به سرور فرستاده نمی‌شود)؛ team.html در تب تازه کد را با یک نشست عوض می‌کند. فقط هش کد نگه داشته می‌شود. */
+  if (p === '/api/owner-handoff' && m === 'POST') {
+    const b = await body(), key = await tryKey(req, 'owner');
+    if (await throttled(key)) fail(429, 'تعداد تلاش‌ها زیاد بود. ۱۵ دقیقه‌ی دیگر امتحان کنید.');
+    if (!await ownerToken(String(b.gh || ''))) { await failed(key); fail(401, 'کلید مدیر اصلی تأیید نشد.'); }
+    const code = hex(rand(24));
+    await run("INSERT INTO challenges (c, kind, user_id, exp) VALUES (?, 'handoff', NULL, ?)", hex(await sha(code)), Date.now() + 10 * 60e3);
+    return { code };
+  }
+  if (p === '/api/owner-code' && m === 'POST') {
+    const b = await body(), key = await tryKey(req, 'owner-code'), code = String(b.code || '');
+    if (await throttled(key)) fail(429, 'تعداد تلاش‌ها زیاد بود. ۱۵ دقیقه‌ی دیگر امتحان کنید.');
+    const ok = /^[0-9a-f]{48}$/.test(code) && await one("DELETE FROM challenges WHERE c = ? AND kind = 'handoff' AND exp > ? RETURNING c", hex(await sha(code)), Date.now());
+    if (!ok) { await failed(key); fail(401, 'لینک ورود منقضی یا قبلاً استفاده شده است. در پنل مدیریت دوباره روی «سامانه پایش خدمات» بزنید.'); }
+    let usr = await one("SELECT * FROM users WHERE nid = 'owner'");
+    if (!usr) usr = await one("INSERT INTO users (region_id, role, nid, name, must_change, created) VALUES (NULL, 'super', 'owner', 'مدیر اصلی برنامه', 0, ?) RETURNING *", Date.now());
+    return { ok: true, token: await createSession(usr.id), me: await meOf(usr) };
+  }
   if (p === '/api/owner-login' && m === 'POST') {
     const b = await body(), key = await tryKey(req, 'owner');
     if (await throttled(key)) fail(429, 'تعداد تلاش‌ها زیاد بود. ۱۵ دقیقه‌ی دیگر امتحان کنید.');
@@ -1644,7 +1663,7 @@ export default {
       const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سامانه پایش خدمات</title>
 <style>body{font-family:Tahoma,sans-serif;background:#FAF6EE;color:#2A2116;display:grid;place-items:center;min-height:100vh;margin:0}a{color:#1f6b4f;font-weight:700}</style></head>
 <body><p>در حال باز کردن سامانه پایش خدمات… <a href="${to}">اگر باز نشد این‌جا را بزنید</a></p>
-<script>setTimeout(function(){location.replace(${JSON.stringify(to)});},150);</script></body></html>`;
+<script>setTimeout(function(){var h=location.hash;location.replace(${JSON.stringify(to)}${url.pathname === '/go/team-owner' ? "+(/^#owner=[0-9a-f]{48}$/.test(h)?h.slice(6):'')" : ''});},150);</script></body></html>`;
       return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
     }
     try {

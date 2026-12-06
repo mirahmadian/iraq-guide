@@ -418,12 +418,15 @@ function openZoom(src, cap) {
 async function teamBoot() {
   const app = document.getElementById('app');
   HR.viewRegion = 0;
-  if (location.hash === '#owner') {
-    /* from admin.html: the main owner's unlocked GitHub key makes them a system manager */
+  if (location.hash.startsWith('#owner')) {
+    /* from admin.html: a one-time code made with the main owner's GitHub key (#owner=<code>, new tab),
+       or the key itself when it is in this tab's sessionStorage */
+    const code = (/^#owner=([0-9a-f]{48})$/.exec(location.hash) || [])[1];
     history.replaceState(null, '', location.pathname);
     try { sessionStorage.setItem('hr-from-admin', '1'); } catch (e) {}
     let gh = ''; try { gh = sessionStorage.getItem('caravan-admin-token') || ''; } catch (e) {}
-    if (gh) try { { const j = await api('/api/owner-login', { body: { gh } }); setToken(j.token, j.me); } } catch (e) { toast(e.message, true); }
+    if (code) try { const j = await api('/api/owner-code', { body: { code } }); setToken(j.token, j.me); } catch (e) { toast(e.message, true); }
+    else if (gh) try { { const j = await api('/api/owner-login', { body: { gh } }); setToken(j.token, j.me); } } catch (e) { toast(e.message, true); }
   }
   if (!HR.token) return renderLogin(app, teamBoot);
   let me;
