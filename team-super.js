@@ -5,7 +5,7 @@ let app;
 const U = { me: null, tab: 'regions', O: null, users: null, region: 0, temp: null };
 const TABS = [['regions', '🗺️ مناطق'], ['quality', '⭐ کیفیت هتل‌ها'], ['cos', '🏢 شرکت‌ها'], ['form', '🧩 فرم‌ساز'], ['users', '👥 همه‌ی کاربران'], ['logins', '🕘 ورودها'], ['daily', '📝 گزارش روزانه'], ['evals', '⭐ ارزشیابی‌ها'], ['hinfo', '🏨 اطلاعات هتل‌ها'], ['guide', '📘 راهنما'], ['account', '🔐 حساب من']];
 /* سرپرستی که خودش هم هتل دارد (منطقه و شیت روی حسابش)، تب «هتل‌های من» هم دارد */
-const tabs = () => { const T = U.me.owner ? TABS.filter(t => t[0] !== 'account') : TABS.slice(); if (U.me.lead && U.me.region_id) T.splice(T.length - 1, 0, ['mine', '🏨 هتل‌های من']); return T; };
+const tabs = () => { const T = U.me.owner ? TABS.filter(t => t[0] !== 'account') : TABS.slice(); if (!U.me.lead) T.splice(T.findIndex(t => t[0] === 'logins') + 1, 0, ['viewers', '👁️ ناظرها']); if (U.me.lead && U.me.region_id) T.splice(T.length - 1, 0, ['mine', '🏨 هتل‌های من']); return T; };
 
 window.startSuper = me => { app = document.getElementById('app'); U.me = me; HR.viewRegion = 0; shell(); go(U.tab); };
 function shell() {
@@ -20,7 +20,7 @@ function go(tab) {
   U.tab = tab;
   app.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
   main().innerHTML = '<div class="empty"><span class="spin"></span>در حال بارگذاری…</div>';
-  ({ quality: () => loadQuality(), cos: () => { CO.d = null; cosStart(() => loadCompanies()); }, regions: loadRegions, users: loadUsers, logins: loadLogins, daily: async () => { try { if (!U.O) U.O = await api('/api/super/overview'); } catch (e) { return toast(e.message, true); } renderDailyAll(main(), U.O.regions); }, evals: () => renderEvals(main()), hinfo: async () => { try { if (!U.O) U.O = await api('/api/super/overview'); } catch (e) { return toast(e.message, true); } renderHinfoAll(main(), '/api/super/hinfo', U.O.regions); }, guide: () => renderGuide(main(), 'lead', leadL()), form: () => fbStart(U.me), account: () => renderAccount(main(), U.me, () => go('regions')) })[tab]();
+  ({ quality: () => loadQuality(), cos: () => { CO.d = null; cosStart(() => loadCompanies()); }, regions: loadRegions, users: loadUsers, logins: loadLogins, viewers: loadViewers, daily: async () => { try { if (!U.O) U.O = await api('/api/super/overview'); } catch (e) { return toast(e.message, true); } renderDailyAll(main(), U.O.regions); }, evals: () => renderEvals(main()), hinfo: async () => { try { if (!U.O) U.O = await api('/api/super/overview'); } catch (e) { return toast(e.message, true); } renderHinfoAll(main(), '/api/super/hinfo', U.O.regions); }, guide: () => renderGuide(main(), 'lead', leadL()), form: () => fbStart(U.me), account: () => renderAccount(main(), U.me, () => go('regions')) })[tab]();
 }
 const leadL = () => (U.O && U.O.leadLabel) || U.me.leadLabel || 'سرپرست مناطق';
 setLeadLabelFn(() => leadL());
@@ -50,7 +50,7 @@ function renderLogins() {
     const n = x.logins.length, open = LG.open[x.id];
     const last = x.last_login ? fmtLogin(x.last_login) : '<span class="pill warn">هنوز وارد نشده</span>';
     const sub = open ? `<tr class="lg-sub"><td colspan="6">${n ? `<ol class="lg-list">${x.logins.map(l => `<li><b>${esc(fmtLogin(l.at))}</b>${l.how ? ` <span class="pill mute">${esc(l.how)}</span>` : ''}${l.device ? ` <span class="dim">${esc(l.device)}</span>` : ''}</li>`).join('')}</ol>` : '<p class="dim" style="margin:6px 0">ورودی از زمان راه‌اندازی این بخش ثبت نشده است.</p>'}</td></tr>` : '';
-    return `<tr><td><b>${esc(x.name)}</b>${x.id === U.me.id ? ' <span class="pill info">خودم</span>' : ''}${x.active ? '' : ' <span class="pill bad">غیرفعال</span>'}</td><td>${roleTag(x.role, x.lead)}</td><td>${x.region_id ? esc(regLabel({ name: x.region || '', city: x.city })) : '<span class="dim">—</span>'}</td>
+    return `<tr><td><b>${esc(x.name)}</b>${x.id === U.me.id ? ' <span class="pill info">خودم</span>' : ''}${x.active ? '' : ' <span class="pill bad">غیرفعال</span>'}</td><td>${x.viewer ? '<span class="rb sys">👁️ ناظر</span>' : roleTag(x.role, x.lead)}</td><td>${x.region_id ? esc(regLabel({ name: x.region || '', city: x.city })) : '<span class="dim">—</span>'}</td>
       <td>${last}</td><td class="num">${fa(n)}</td><td><button class="btn small ghost" data-lg="${x.id}">${open ? '▲ بستن' : '▼ ۱۰ ورود آخر'}</button></td></tr>${sub}`;
   }).join('');
   m.innerHTML = `<div class="card"><div class="card-h"><h2>🕘 ورود کاربران به سامانه</h2><button class="btn small ghost" id="lg-re">↻ تازه کردن</button></div>
@@ -67,6 +67,60 @@ function renderLogins() {
   m.querySelector('#lg-reg').onchange = e => { LG.region = e.target.value; renderLogins(); };
   m.querySelector('#lg-re').onclick = () => { main().innerHTML = '<div class="empty"><span class="spin"></span>در حال بارگذاری…</div>'; loadLogins(); };
   m.querySelectorAll('[data-lg]').forEach(b => b.onclick = () => { LG.open[b.dataset.lg] = !LG.open[b.dataset.lg]; renderLogins(); });
+}
+
+/* ═════════ ناظرها: حساب فقط‌خواندنی برای داشبورد مدیریتی (فقط مدیر سامانه تعریف می‌کند) ═════════ */
+const VW = { list: null, edit: 0 };
+const vSure = b => { if (b.dataset.sure === '1') return true; b.dataset.sure = '1'; b.textContent = 'مطمئنید؟'; return false; };
+async function loadViewers() {
+  try { if (!U.O) U.O = await api('/api/super/overview'); VW.list = await api('/api/super/viewers'); } catch (e) { return toast(e.message, true); }
+  if (U.tab === 'viewers') renderViewers();
+}
+/* انتخاب منطقه‌ها: «همه‌ی مناطق» یا تیک منطقه‌های مشخص، گروه‌بندی‌شده با شهر */
+function regPick(id, sel) {
+  const R = U.O.regions, cities = [...new Set(R.map(r => r.city || ''))], allOn = !sel || !sel.length;
+  return `<div class="vr-pick" data-vr="${id}"><label class="pchk"><input type="checkbox" data-vall ${allOn ? 'checked' : ''}> <b>همه‌ی مناطق</b> (منطقه‌های تازه هم خودکار)</label>
+    <div class="vr-list" ${allOn ? 'hidden' : ''}>${cities.map(c => `<div class="vr-city"><b>${esc(c || 'بدون شهر')}</b> ${R.filter(r => (r.city || '') === c).map(r => `<label class="pchk"><input type="checkbox" data-vreg="${r.id}" ${sel && sel.includes(r.id) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('')}</div>`).join('')}</div></div>`;
+}
+const readPick = box => box.querySelector('[data-vall]').checked ? [] : [...box.querySelectorAll('[data-vreg]:checked')].map(i => +i.dataset.vreg);
+const wirePick = m => m.querySelectorAll('.vr-pick').forEach(b => { const a = b.querySelector('[data-vall]'); a.onchange = () => { b.querySelector('.vr-list').hidden = a.checked; }; });
+function renderViewers() {
+  const m = main(), L = VW.list || [], R = U.O.regions;
+  const scope = x => !x.vregions ? 'همه‌ی مناطق' : x.vregions.map(id => R.find(r => r.id === id)).filter(Boolean).map(regLabel).join('، ') || '—';
+  m.innerHTML = `${U.temp ? tempHTML(U.temp) : ''}
+    <div class="card"><div class="card-h"><h2>👁️ ناظرها</h2><button class="btn small ghost" id="vw-preview" title="داشبوردی که ناظرها می‌بینند، با همه‌ی مناطق">👁️ دیدن نمای ناظر</button></div>
+      <p class="hint">ناظر فقط <b>می‌بیند</b>: داشبورد مدیریتی، کیفیت هتل‌ها، مدیران و عوامل و عملکردشان، با خروجی اکسل و PDF. نمی‌تواند چیزی بسازد، تغییر دهد یا حذف کند و فقط منطقه‌هایی را می‌بیند که برایش تیک می‌زنید. مثل بقیه با کد ملی و رمز وارد می‌شود.</p>
+      <div class="tbl-wrap"><table><thead><tr><th>نام</th><th>کد ملی (نام کاربری)</th><th>محدوده‌ی دید</th><th>وضعیت</th><th>آخرین ورود</th><th></th></tr></thead><tbody>
+      ${L.map(x => `<tr><td><b>${esc(x.name)}</b></td><td class="num">${faS(x.nid)}</td><td>${esc(scope(x))}</td><td>${statusPill(x)}${x.must_change && x.active ? ' <span class="pill mute">رمز موقت</span>' : ''}</td><td class="dim">${x.last_login ? fmtTs(x.last_login) : '—'}</td>
+        <td><div class="row u-act"><button class="btn small ghost" data-vwe="${x.id}">🗺️ محدوده</button><button class="btn small ghost" data-vwr="${x.id}" title="رمز تازه (موقت؛ در اولین ورود عوض می‌شود)">🔑 رمز تازه</button>
+          <button class="btn small ${x.active ? 'danger' : 'okb'}" data-vwa="${x.id}" data-v="${x.active ? 0 : 1}">${x.active ? 'غیرفعال' : 'فعال'}</button><button class="btn small ghost" data-vwd="${x.id}">🗑️ حذف</button></div></td></tr>
+        ${VW.edit === x.id ? `<tr class="edit-row"><td colspan="6">${regPick('e' + x.id, x.vregions)}<div class="row" style="margin-top:8px"><button class="btn small" data-vws="${x.id}">ذخیره‌ی محدوده</button><button class="btn small ghost" data-vwc>انصراف</button></div></td></tr>` : ''}`).join('') || '<tr><td colspan="6" class="empty">هنوز ناظری تعریف نشده است.</td></tr>'}</tbody></table></div></div>
+    <form class="card" id="vw-new" novalidate><div class="card-h"><h2>➕ ناظر تازه</h2></div>
+      <div class="row" style="align-items:flex-end;flex-wrap:wrap">
+        <div class="field" style="flex:1 1 200px"><label class="label" for="vw-name">نام و نام خانوادگی</label><input id="vw-name" maxlength="80" required></div>
+        <div class="field" style="flex:1 1 150px"><label class="label" for="vw-nid">کد ملی (نام کاربری)</label><input id="vw-nid" inputmode="numeric" maxlength="12" dir="ltr" required></div>
+        <div class="field" style="flex:1 1 150px"><label class="label" for="vw-pw">رمز (اختیاری)</label><input id="vw-pw" placeholder="خالی = رمز موقت" autocomplete="new-password"></div></div>
+      <label class="label" style="margin-top:8px">منطقه‌هایی که می‌بیند</label>${regPick('new', null)}
+      <div class="row" style="margin-top:10px"><button class="btn">ساختن ناظر</button><span class="err" id="vw-err"></span></div></form>`;
+  wireTemp(m); wirePick(m);
+  m.querySelector('#vw-preview').onclick = () => { const me = U.me; startViewer(me, { onBack: () => { U.tab = 'viewers'; startSuper(me); } }); };
+  m.querySelector('#vw-new').onsubmit = async e => {
+    e.preventDefault(); const err = m.querySelector('#vw-err'); err.textContent = '';
+    const regions = readPick(m.querySelector('[data-vr="new"]'));
+    if (!m.querySelector('[data-vr="new"] [data-vall]').checked && !regions.length) { err.textContent = 'دست‌کم یک منطقه را تیک بزنید یا «همه‌ی مناطق» را انتخاب کنید.'; return; }
+    try { U.temp = [await api('/api/super/users', { body: { role: 'viewer', name: m.querySelector('#vw-name').value, nid: m.querySelector('#vw-nid').value, password: m.querySelector('#vw-pw').value, regions } })]; toast('ناظر ساخته شد.'); loadViewers(); }
+    catch (x) { err.textContent = x.message; }
+  };
+  m.querySelectorAll('[data-vwe]').forEach(b => b.onclick = () => { VW.edit = VW.edit === +b.dataset.vwe ? 0 : +b.dataset.vwe; renderViewers(); });
+  const vc = m.querySelector('[data-vwc]'); if (vc) vc.onclick = () => { VW.edit = 0; renderViewers(); };
+  m.querySelectorAll('[data-vws]').forEach(b => b.onclick = async () => {
+    const box = m.querySelector(`[data-vr="e${b.dataset.vws}"]`), regions = readPick(box);
+    if (!box.querySelector('[data-vall]').checked && !regions.length) return toast('دست‌کم یک منطقه را تیک بزنید.', true);
+    try { await api(`/api/super/viewers/${b.dataset.vws}/regions`, { body: { regions } }); VW.edit = 0; toast('محدوده‌ی دید ذخیره شد.'); loadViewers(); } catch (e) { toast(e.message, true); }
+  });
+  m.querySelectorAll('[data-vwr]').forEach(b => b.onclick = async () => { if (!vSure(b)) return; try { U.temp = [await api(`/api/super/users/${b.dataset.vwr}/reset`, { body: {} })]; loadViewers(); } catch (e) { toast(e.message, true); } });
+  m.querySelectorAll('[data-vwa]').forEach(b => b.onclick = async () => { try { await api(`/api/super/users/${b.dataset.vwa}/active`, { body: { active: +b.dataset.v } }); loadViewers(); } catch (e) { toast(e.message, true); } });
+  m.querySelectorAll('[data-vwd]').forEach(b => b.onclick = async () => { if (!vSure(b)) return; try { await api(`/api/super/users/${b.dataset.vwd}/delete`, { body: {} }); toast('حذف شد.'); loadViewers(); } catch (e) { toast(e.message, true); } });
 }
 
 /* ═════════ regions ═════════ */

@@ -119,3 +119,6 @@ CREATE INDEX IF NOT EXISTS hotel_confirm_h ON hotel_confirm (hotel_id, t);
 -- ۱۰ ورود آخر هر کاربر (برای سرپرست مناطق؛ بقیه با هر ورود تازه پاک می‌شود)
 CREATE TABLE IF NOT EXISTS logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, how TEXT, device TEXT);
 CREATE INDEX IF NOT EXISTS logins_u ON logins (user_id, id);
+-- ناظر: حساب فقط‌خواندنی برای داشبورد مدیریتی (role = 'super' و viewer = 1)؛ vregions = منطقه‌هایی که می‌بیند با | (خالی = همه)
+ALTER TABLE users ADD COLUMN viewer INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN vregions TEXT;

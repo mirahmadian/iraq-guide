@@ -398,9 +398,13 @@ async function hinfoOf(rids) {
   const conf = await all('SELECT hotel_id, MAX(t) AS t FROM hotel_confirm WHERE ok = 1 GROUP BY hotel_id');
   return { hotels: hotels.map(h => ({ ...h, cityId: HCITY[h.city] || '', pending: (pend.find(p => p.hotel_id === h.hotel_id) || {}).n || 0, confirmed: (conf.find(c => c.hotel_id === h.hotel_id) || {}).t || null })) };
 }
+/* ناظر: حساب فقط‌خواندنی (در پایگاه role = 'super' و viewer = 1؛ همه‌ی درخواست‌هایش جز /api/view/* بلافاصله بعد از ورود رد می‌شود).
+   vregions: شناسه‌ی منطقه‌هایی که می‌بیند با | (خالی = همه‌ی مناطق) */
+const vRegionsOf = u => u.viewer && u.vregions ? String(u.vregions).split('|').map(Number).filter(Boolean) : null;
+const vRegionsStr = a => { const L = [...new Set((Array.isArray(a) ? a : []).map(Number).filter(n => n > 0))]; return L.length ? L.join('|') : null; };
 async function meOf(u) {
   const region = await one('SELECT name, city FROM regions WHERE id = ?', u.region_id);
-  return { id: u.id, name: u.name, nid: u.nid, role: u.role, lead: !!u.lead, leadLabel: await leadLabel(), owner: u.nid === 'owner', region_id: u.region_id || null, perms: u.role === 'region' ? permsOf(u) : null, scope: u.role === 'region' && u.scope != null ? String(u.scope).split('|').filter(Boolean) : null, mustChange: !!u.must_change, region: region?.name || (u.role === 'super' ? 'همه‌ی مناطق' : ''), city: region?.city || '',
+  return { id: u.id, name: u.name, nid: u.nid, role: u.role, lead: !!u.lead, leadLabel: await leadLabel(), owner: u.nid === 'owner', region_id: u.region_id || null, perms: u.role === 'region' ? permsOf(u) : null, scope: u.role === 'region' && u.scope != null ? String(u.scope).split('|').filter(Boolean) : null, mustChange: !!u.must_change, viewer: !!u.viewer, vregions: vRegionsOf(u), region: region?.name || (u.role === 'super' ? 'همه‌ی مناطق' : ''), city: region?.city || '',
     passkeys: await all('SELECT id, label, created, last_used FROM passkeys WHERE user_id = ? ORDER BY created', u.id) };
 }
 /* a fixed manager gets the hotels of the sheet named on their account (every week of the region) */
@@ -789,6 +793,9 @@ async function api(req, url, u) {
   if (p === '/api/logout' && m === 'POST') { await endSession(bearer(req, url)); return { ok: true }; }
 
   if (!u) fail(401, 'ابتدا وارد شوید.');
+  /* ناظر فقط می‌بیند: جز داشبورد و کارهای حساب خودش (رمز، اثر انگشت) هیچ درخواستی از او پذیرفته نمی‌شود */
+  if (u.viewer && !((p.startsWith('/api/view/') && m === 'GET') || (p === '/api/me' && m === 'GET') || (p === '/api/opscfg' && m === 'GET') || p === '/api/password'
+    || (u.must_change ? false : p === '/api/passkey/reg-options' || p === '/api/passkey/register' || /^\/api\/passkeys\/[A-Za-z0-9_-]+$/.test(p)))) fail(403, 'حساب ناظر فقط برای دیدن گزارش‌هاست.');
   if (p === '/api/me' && m === 'GET') return meOf(u);
   if (p === '/api/opscfg' && m === 'GET') return opsCfg();
   if (p === '/api/password' && m === 'POST') {
@@ -975,6 +982,55 @@ async function api(req, url, u) {
     fail(404, 'پیدا نشد');
   }
 
+  /* ── داشبورد مدیریتی (فقط خواندن): ناظر در محدوده‌ی خودش؛ مدیر سامانه و سرپرست مناطق برای پیش‌نمایش، همه‌ی مناطق ── */
+  if (p.startsWith('/api/view/')) {
+    if (u.role !== 'super') fail(403, 'این بخش مخصوص ناظرها و مدیر سامانه است.');
+    const allow = vRegionsOf(u), regions = (await all('SELECT id, name, city FROM regions ORDER BY city, name')).filter(r => !allow || allow.includes(r.id));
+    const RJ = JSON.stringify(regions.map(r => r.id));
+    if (p === '/api/view/dash' && m === 'GET') {
+      const weeks = await all(`SELECT w.id, w.region_id, w.title, w.imported FROM weeks w WHERE w.region_id IN (SELECT value FROM json_each(?1))
+        AND w.imported = (SELECT MAX(x.imported) FROM weeks x WHERE x.region_id = w.region_id)`, RJ);
+      const ids = weeks.map(w => w.id), WJ = JSON.stringify(ids), t = JD.today(), today = JD.str(t);
+      const ents = await all('SELECT e.hotel, e.pilgrims, e.caravans, e.d_in, e.d_out, w.region_id FROM entries e JOIN weeks w ON w.id = e.week_id WHERE e.week_id IN (SELECT value FROM json_each(?))', WJ);
+      const people = await all(`SELECT x.id, x.name, x.nid, x.role, x.lead, x.region_id, x.active, x.last_login, x.created,
+          (SELECT COUNT(*) FROM assign a JOIN entries e ON e.id = a.entry_id WHERE a.user_id = x.id AND e.week_id IN (SELECT value FROM json_each(?2))) AS assigned,
+          (SELECT GROUP_CONCAT(DISTINCT e.hotel) FROM assign a JOIN entries e ON e.id = a.entry_id WHERE a.user_id = x.id AND e.week_id IN (SELECT value FROM json_each(?2))) AS hotels,
+          (SELECT COUNT(*) FROM reports r JOIN assign a ON a.entry_id = r.entry_id AND a.user_id = r.user_id JOIN entries e ON e.id = r.entry_id WHERE r.user_id = x.id AND e.week_id IN (SELECT value FROM json_each(?2))) AS reported,
+          (SELECT COUNT(*) FROM items i JOIN reports r ON r.id = i.report_id JOIN entries e ON e.id = r.entry_id WHERE r.user_id = x.id AND i.is_defect = 1 AND e.week_id IN (SELECT value FROM json_each(?2))) AS defects,
+          (SELECT COUNT(*) FROM reports r WHERE r.user_id = x.id) AS reports_all,
+          (SELECT MAX(r.updated) FROM reports r WHERE r.user_id = x.id) AS last_report,
+          (SELECT v.score FROM evals v WHERE v.kind = 'region' AND v.ref_id = x.id ORDER BY v.t DESC LIMIT 1) AS eval
+        FROM users x WHERE x.viewer = 0 AND x.region_id IN (SELECT value FROM json_each(?1)) AND (x.role IN ('fm', 'region') OR x.lead = 1)
+        ORDER BY x.lead DESC, x.role DESC, x.name`, RJ, WJ);
+      const staff = await all(`SELECT s.id, s.region_id, s.first, s.last, s.nid, s.role, s.hotel, s.d_start, s.d_end,
+          (SELECT v.score FROM evals v WHERE v.kind = 'staff' AND v.ref_id = s.id ORDER BY v.t DESC LIMIT 1) AS eval
+        FROM staff s WHERE s.status = 'active' AND s.region_id IN (SELECT value FROM json_each(?)) ORDER BY s.role, s.last, s.first`, RJ);
+      const open = await all(`SELECT w.region_id, COUNT(*) AS n FROM items i JOIN reports rp ON rp.id = i.report_id JOIN entries e ON e.id = rp.entry_id JOIN weeks w ON w.id = e.week_id
+        WHERE i.is_defect = 1 AND IFNULL(i.result, '') != 'fixed' AND w.region_id IN (SELECT value FROM json_each(?)) GROUP BY w.region_id`, RJ);
+      const defSec = await all(`SELECT IFNULL(i.section, '') AS section, COUNT(*) AS n, SUM(IFNULL(i.result, '') = 'fixed') AS fixed FROM items i JOIN reports r ON r.id = i.report_id JOIN entries e ON e.id = r.entry_id
+        WHERE i.is_defect = 1 AND e.week_id IN (SELECT value FROM json_each(?)) GROUP BY IFNULL(i.section, '') ORDER BY n DESC`, WJ);
+      /* روند ۸ هفته‌ی اخیر: تعداد گزارش و نقص، بر اساس زمان ثبت گزارش */
+      const since = Date.now() - 56 * 864e5;
+      const rec = await all(`SELECT r.updated, (SELECT COUNT(*) FROM items i WHERE i.report_id = r.id AND i.is_defect = 1) AS d FROM reports r JOIN entries e ON e.id = r.entry_id JOIN weeks w ON w.id = e.week_id
+        WHERE w.region_id IN (SELECT value FROM json_each(?)) AND r.updated >= ?`, RJ, since);
+      const trend = Array.from({ length: 8 }, (_, i) => ({ from: since + i * 7 * 864e5, reports: 0, defects: 0 }));
+      for (const r of rec) { const k = Math.min(7, Math.floor((r.updated - since) / (7 * 864e5))); trend[k].reports++; trend[k].defects += r.d; }
+      const days = Array.from({ length: 7 }, (_, i) => JD.str(t - i));
+      const daily = await all(`SELECT region_id, COUNT(DISTINCT day) AS days, COUNT(*) AS n, SUM(status = 'major') AS major, SUM(status = 'minor') AS minor FROM daily_reports
+        WHERE region_id IN (SELECT value FROM json_each(?)) AND day IN (SELECT value FROM json_each(?)) GROUP BY region_id`, RJ, JSON.stringify(days));
+      const Q = await withRatings(await qualityOf(ids), ids);
+      const stat = regions.map(r => {
+        const E = ents.filter(e => e.region_id === r.id), here = E.filter(e => { const a = JD.num(e.d_in), z = JD.num(e.d_out); return (a == null || a <= t) && (z == null || z >= t); });
+        return { id: r.id, name: r.name, city: r.city, week: weeks.find(w => w.region_id === r.id) || null,
+          hotels: new Set(E.map(e => normName(e.hotel))).size, hotelsNow: new Set(here.map(e => normName(e.hotel))).size,
+          caravans: E.reduce((s, e) => s + (e.caravans > 0 ? e.caravans : 1), 0), pilgrimsNow: here.reduce((s, e) => s + (e.pilgrims || 0), 0), pilgrims: E.reduce((s, e) => s + (e.pilgrims || 0), 0),
+          open: open.find(x => x.region_id === r.id)?.n || 0, daily: daily.find(x => x.region_id === r.id) || { days: 0, n: 0, major: 0, minor: 0 } };
+      });
+      return { me: { name: u.name, viewer: !!u.viewer, all: !allow }, today, regions: stat, people, staff, defSec, trend, quality: Q, leadLabel: await leadLabel(), ops: await opsCfg() };
+    }
+    fail(404, 'پیدا نشد');
+  }
+
   /* ── system manager: every region, every account ── */
   if (p.startsWith('/api/super/')) {
     if (u.role !== 'super') fail(403, 'این بخش مخصوص مدیر سامانه است.');
@@ -1038,11 +1094,22 @@ async function api(req, url, u) {
       return all(`SELECT x.id, x.role, x.lead, x.nid, x.name, x.sheet, x.active, x.must_change, x.last_login, x.created, x.region_id, x.perms, x.scope, r.name AS region, r.city, c.name AS creator, c.role AS creator_role, c.lead AS creator_lead,
           (SELECT COUNT(*) FROM reports rp WHERE rp.user_id = x.id) AS reports, (SELECT COUNT(*) FROM passkeys k WHERE k.user_id = x.id) AS passkeys
         FROM users x LEFT JOIN regions r ON r.id = x.region_id LEFT JOIN users c ON c.id = x.created_by
-        WHERE x.id != ?1 AND x.nid != 'owner' AND (?2 = 0 OR x.region_id = ?2) AND (?3 = 1 OR x.role != 'super') ORDER BY x.role = 'super' DESC, r.city, r.name, x.role DESC, x.name`, u.id, rid, isFull(u) ? 1 : 0);
+        WHERE x.id != ?1 AND x.nid != 'owner' AND x.viewer = 0 AND (?2 = 0 OR x.region_id = ?2) AND (?3 = 1 OR x.role != 'super') ORDER BY x.role = 'super' DESC, r.city, r.name, x.role DESC, x.name`, u.id, rid, isFull(u) ? 1 : 0);
     }
     /* ۱۰ ورود آخر مدیران منطقه و مدیران ثابت (همان کسانی که در «همه‌ی کاربران» دیده می‌شوند) و خود سرپرست، اول فهرست */
+    if (p === '/api/super/viewers' && m === 'GET') {
+      if (!isFull(u)) fail(403, 'ناظرها را فقط مدیر سامانه تعریف می‌کند.');
+      return (await all('SELECT id, nid, name, active, must_change, last_login, created, vregions, (SELECT COUNT(*) FROM passkeys k WHERE k.user_id = users.id) AS passkeys FROM users WHERE viewer = 1 ORDER BY name'))
+        .map(x => ({ ...x, vregions: vRegionsOf({ viewer: 1, vregions: x.vregions }) }));
+    }
+    if ((mm = p.match(/^\/api\/super\/viewers\/(\d+)\/regions$/)) && m === 'POST') {
+      if (!isFull(u)) fail(403, 'ناظرها را فقط مدیر سامانه تعریف می‌کند.');
+      const t = await one('SELECT id FROM users WHERE id = ? AND viewer = 1', +mm[1]); if (!t) fail(404, 'پیدا نشد');
+      const b = await body(); for (const id of b.regions || []) if (!await one('SELECT 1 FROM regions WHERE id = ?', +id)) fail(400, 'منطقه نامعتبر');
+      await run('UPDATE users SET vregions = ? WHERE id = ?', vRegionsStr(b.regions), t.id); return { ok: true };
+    }
     if (p === '/api/super/logins' && m === 'GET') {
-      const people = await all(`SELECT x.id, x.role, x.lead, x.name, x.active, x.last_login, x.region_id, r.name AS region, r.city
+      const people = await all(`SELECT x.id, x.role, x.lead, x.viewer, x.name, x.active, x.last_login, x.region_id, r.name AS region, r.city
         FROM users x LEFT JOIN regions r ON r.id = x.region_id
         WHERE x.nid != 'owner' AND (?2 = 1 OR x.role != 'super' OR x.id = ?1) ORDER BY x.id != ?1, x.last_login IS NULL, x.last_login DESC`, u.id, isFull(u) ? 1 : 0);
       const L = await all('SELECT user_id, at, how, device FROM logins ORDER BY id DESC'), by = {};
@@ -1186,7 +1253,7 @@ async function api(req, url, u) {
       await run('UPDATE regions SET name = ?, city = COALESCE(?, city) WHERE id = ?', name, city, +mm[1]); return { ok: true };
     }
     if (p === '/api/super/users' && m === 'POST') {
-      const b = await body(), nid = nidNormalize(b.nid), name = String(b.name || '').trim().slice(0, 80), lead = b.role === 'lead' ? 1 : 0, role = lead || b.role === 'super' ? 'super' : b.role === 'fm' ? 'fm' : 'region';
+      const b = await body(), nid = nidNormalize(b.nid), name = String(b.name || '').trim().slice(0, 80), lead = b.role === 'lead' ? 1 : 0, viewer = b.role === 'viewer' ? 1 : 0, role = lead || viewer || b.role === 'super' ? 'super' : b.role === 'fm' ? 'fm' : 'region';
       if (role === 'super' && !isFull(u)) fail(403, 'فقط مدیر سامانه می‌تواند این نقش را بدهد.');
       if (!nidValid(nid)) fail(400, 'کد ملی معتبر نیست.');
       if (!name) fail(400, 'نام را بنویسید.');
@@ -1194,7 +1261,8 @@ async function api(req, url, u) {
       if (role === 'region') await mgrTaken(+b.region_id);
       if (await one('SELECT 1 FROM users WHERE nid = ?', nid)) fail(400, 'این کد ملی قبلاً ثبت شده است.');
       const h = await newPassword(b.password, role);
-      const nu = await one('INSERT INTO users (region_id, role, lead, nid, name, perms, salt, hash, must_change, created, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', role === 'super' ? null : +b.region_id, role, lead, nid, name, role === 'region' ? permStr(b.perms) : null, h.salt, h.hash, h.must, Date.now(), u.id);
+      if (viewer) for (const id of b.regions || []) if (!await one('SELECT 1 FROM regions WHERE id = ?', +id)) fail(400, 'منطقه نامعتبر');
+      const nu = await one('INSERT INTO users (region_id, role, lead, viewer, vregions, nid, name, perms, salt, hash, must_change, created, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', role === 'super' ? null : +b.region_id, role, lead, viewer, viewer ? vRegionsStr(b.regions) : null, nid, name, role === 'region' ? permStr(b.perms) : null, h.salt, h.hash, h.must, Date.now(), u.id);
       if (role === 'region') await termOpen(+b.region_id, nu.id, name, u.id).run();
       return { name, nid, password: h.pw, temporary: !!h.must };
     }
