@@ -1266,6 +1266,38 @@ async function api(req, url, u) {
       if (role === 'region') await termOpen(+b.region_id, nu.id, name, u.id).run();
       return { name, nid, password: h.pw, temporary: !!h.must };
     }
+    /* تغییر نقش همان حساب (فقط مدیر سامانه): مدیر منطقه / مدیر ثابت / سرپرست مناطق / ناظر؛ رمز، گزارش‌ها و سابقه‌اش می‌ماند */
+    if ((mm = p.match(/^\/api\/super\/users\/(\d+)\/role$/)) && m === 'POST') {
+      if (!isFull(u)) fail(403, 'فقط مدیر سامانه نقش را تغییر می‌دهد.');
+      const t = await one("SELECT * FROM users WHERE id = ? AND id != ? AND nid != 'owner'", +mm[1], u.id); if (!t) fail(404, 'پیدا نشد');
+      const b = await body(), to = String(b.role || ''), cur = t.viewer ? 'viewer' : t.lead ? 'lead' : t.role;
+      if (!['region', 'fm', 'lead', 'viewer'].includes(to)) fail(400, 'نقش نامعتبر');
+      if (to === cur) fail(400, 'این حساب همین الان همین نقش را دارد.');
+      const wasMgr = !!t.region_id && (t.role === 'region' || !!t.lead) && !!t.active;
+      let q;
+      if (to === 'viewer') {
+        for (const id of b.regions || []) if (!await one('SELECT 1 FROM regions WHERE id = ?', +id)) fail(400, 'منطقه نامعتبر');
+        q = [prep("UPDATE users SET role = 'super', lead = 0, viewer = 1, vregions = ?, region_id = NULL, sheet = NULL, perms = NULL WHERE id = ?", vRegionsStr(b.regions), t.id), termClose(t.id)];
+      } else if (to === 'lead') {
+        /* منطقه‌ی «هتل‌های من» فقط اگر آن منطقه مدیر منطقه‌ی دیگری نداشته باشد می‌ماند */
+        let region = t.viewer ? null : t.region_id;
+        if (region && await one("SELECT 1 FROM users WHERE region_id = ? AND (role = 'region' OR lead = 1) AND active = 1 AND id != ?", region, t.id)) region = null;
+        q = [prep("UPDATE users SET role = 'super', lead = 1, viewer = 0, vregions = NULL, region_id = ?, sheet = CASE WHEN ? IS NULL THEN NULL ELSE sheet END, perms = NULL WHERE id = ?", region, region, t.id),
+          ...(wasMgr && region === t.region_id ? [] : [termClose(t.id), ...(region && t.active ? [termOpen(region, t.id, t.name, u.id)] : [])])];
+      } else {
+        const region = +b.region_id || t.region_id; if (!region || !await one('SELECT 1 FROM regions WHERE id = ?', region)) fail(400, 'منطقه را انتخاب کنید.');
+        if (t.region_id && region !== t.region_id && await one('SELECT 1 FROM assign WHERE user_id = ?', t.id)) fail(400, 'این نفر در هفته‌های منطقه‌ی فعلی ورودی دارد؛ نقش را در همان منطقه عوض کنید و بعد با ویرایش منتقلش کنید.');
+        const sheet = region === t.region_id ? t.sheet : null;
+        if (to === 'region') {
+          if (t.active) await mgrTaken(region, t.id);
+          const keep = wasMgr && region === t.region_id;
+          q = [prep("UPDATE users SET role = 'region', lead = 0, viewer = 0, vregions = NULL, region_id = ?, sheet = ?, perms = COALESCE(perms, ?) WHERE id = ?", region, sheet, permStr(), t.id),
+            ...(keep ? [] : [termClose(t.id), ...(t.active ? [termOpen(region, t.id, t.name, u.id)] : [])])];
+        } else q = [prep("UPDATE users SET role = 'fm', lead = 0, viewer = 0, vregions = NULL, region_id = ?, sheet = ?, perms = NULL WHERE id = ?", region, sheet, t.id), termClose(t.id)];
+      }
+      await DB.batch([...q, endAll(t.id)]);
+      return { ok: true, role: to };
+    }
     /* ارتقای همان حساب (مدیر منطقه یا مدیر ثابت) به سرپرست مناطق، یا برگرداندن؛ رمز، گزارش‌ها و هتل‌هایش می‌ماند */
     if ((mm = p.match(/^\/api\/super\/users\/(\d+)\/lead$/)) && m === 'POST') {
       if (!isFull(u)) fail(403, 'فقط مدیر سامانه نقش را تغییر می‌دهد.');

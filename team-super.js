@@ -70,7 +70,7 @@ function renderLogins() {
 }
 
 /* ═════════ ناظرها: حساب فقط‌خواندنی برای داشبورد مدیریتی (فقط مدیر سامانه تعریف می‌کند) ═════════ */
-const VW = { list: null, edit: 0 };
+const VW = { list: null, edit: 0, role: 0 };
 const vSure = b => { if (b.dataset.sure === '1') return true; b.dataset.sure = '1'; b.textContent = 'مطمئنید؟'; return false; };
 async function loadViewers() {
   try { if (!U.O) U.O = await api('/api/super/overview'); VW.list = await api('/api/super/viewers'); } catch (e) { return toast(e.message, true); }
@@ -92,9 +92,14 @@ function renderViewers() {
       <p class="hint">ناظر فقط <b>می‌بیند</b>: داشبورد مدیریتی، کیفیت هتل‌ها، مدیران و عوامل و عملکردشان، با خروجی اکسل و PDF. نمی‌تواند چیزی بسازد، تغییر دهد یا حذف کند و فقط منطقه‌هایی را می‌بیند که برایش تیک می‌زنید. مثل بقیه با کد ملی و رمز وارد می‌شود.</p>
       <div class="tbl-wrap"><table><thead><tr><th>نام</th><th>کد ملی (نام کاربری)</th><th>محدوده‌ی دید</th><th>وضعیت</th><th>آخرین ورود</th><th></th></tr></thead><tbody>
       ${L.map(x => `<tr><td><b>${esc(x.name)}</b></td><td class="num">${faS(x.nid)}</td><td>${esc(scope(x))}</td><td>${statusPill(x)}${x.must_change && x.active ? ' <span class="pill mute">رمز موقت</span>' : ''}</td><td class="dim">${x.last_login ? fmtTs(x.last_login) : '—'}</td>
-        <td><div class="row u-act"><button class="btn small ghost" data-vwe="${x.id}">🗺️ محدوده</button><button class="btn small ghost" data-vwr="${x.id}" title="رمز تازه (موقت؛ در اولین ورود عوض می‌شود)">🔑 رمز تازه</button>
+        <td><div class="row u-act"><button class="btn small ghost" data-vwe="${x.id}">🗺️ محدوده</button><button class="btn small ghost" data-vwo="${x.id}" title="تغییر نقش این حساب (رمز و سابقه‌اش می‌ماند)">🔁 نقش</button><button class="btn small ghost" data-vwr="${x.id}" title="رمز تازه (موقت؛ در اولین ورود عوض می‌شود)">🔑 رمز تازه</button>
           <button class="btn small ${x.active ? 'danger' : 'okb'}" data-vwa="${x.id}" data-v="${x.active ? 0 : 1}">${x.active ? 'غیرفعال' : 'فعال'}</button><button class="btn small ghost" data-vwd="${x.id}">🗑️ حذف</button></div></td></tr>
-        ${VW.edit === x.id ? `<tr class="edit-row"><td colspan="6">${regPick('e' + x.id, x.vregions)}<div class="row" style="margin-top:8px"><button class="btn small" data-vws="${x.id}">ذخیره‌ی محدوده</button><button class="btn small ghost" data-vwc>انصراف</button></div></td></tr>` : ''}`).join('') || '<tr><td colspan="6" class="empty">هنوز ناظری تعریف نشده است.</td></tr>'}</tbody></table></div></div>
+        ${VW.edit === x.id ? `<tr class="edit-row"><td colspan="6">${regPick('e' + x.id, x.vregions)}<div class="row" style="margin-top:8px"><button class="btn small" data-vws="${x.id}">ذخیره‌ی محدوده</button><button class="btn small ghost" data-vwc>انصراف</button></div></td></tr>` : ''}
+        ${VW.role === x.id ? `<tr class="edit-row"><td colspan="6"><div class="row" style="align-items:flex-end;flex-wrap:wrap">
+          <div class="field" style="flex:1 1 160px"><label class="label" for="vo-role">نقش تازه</label><select id="vo-role">${ROLE_OPTS().filter(([k]) => k !== 'viewer').map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></div>
+          <div class="field" style="flex:1 1 180px"><label class="label" for="vo-reg">منطقه</label><select id="vo-reg"><option value="0">— انتخاب کنید —</option>${regOptions(R, 0)}</select></div>
+          <button class="btn small" data-vos="${x.id}">تغییر نقش</button><button class="btn small ghost" data-vwc>انصراف</button></div>
+          <p class="hint">برای مدیر منطقه و مدیر ثابت، منطقه لازم است؛ برای ${esc(leadL())} اختیاری (منطقه‌ی هتل‌های خودش). رمزش همان قبلی می‌ماند و از این تب به تب کاربران می‌رود.</p></td></tr>` : ''}`).join('') || '<tr><td colspan="6" class="empty">هنوز ناظری تعریف نشده است.</td></tr>'}</tbody></table></div></div>
     <form class="card" id="vw-new" novalidate><div class="card-h"><h2>➕ ناظر تازه</h2></div>
       <div class="row" style="align-items:flex-end;flex-wrap:wrap">
         <div class="field" style="flex:1 1 200px"><label class="label" for="vw-name">نام و نام خانوادگی</label><input id="vw-name" maxlength="80" required></div>
@@ -111,8 +116,14 @@ function renderViewers() {
     try { U.temp = [await api('/api/super/users', { body: { role: 'viewer', name: m.querySelector('#vw-name').value, nid: m.querySelector('#vw-nid').value, password: m.querySelector('#vw-pw').value, regions } })]; toast('ناظر ساخته شد.'); loadViewers(); }
     catch (x) { err.textContent = x.message; }
   };
-  m.querySelectorAll('[data-vwe]').forEach(b => b.onclick = () => { VW.edit = VW.edit === +b.dataset.vwe ? 0 : +b.dataset.vwe; renderViewers(); });
-  const vc = m.querySelector('[data-vwc]'); if (vc) vc.onclick = () => { VW.edit = 0; renderViewers(); };
+  m.querySelectorAll('[data-vwe]').forEach(b => b.onclick = () => { VW.edit = VW.edit === +b.dataset.vwe ? 0 : +b.dataset.vwe; VW.role = 0; renderViewers(); });
+  m.querySelectorAll('[data-vwc]').forEach(b => b.onclick = () => { VW.edit = 0; VW.role = 0; renderViewers(); });
+  m.querySelectorAll('[data-vwo]').forEach(b => b.onclick = () => { VW.role = VW.role === +b.dataset.vwo ? 0 : +b.dataset.vwo; VW.edit = 0; renderViewers(); });
+  m.querySelectorAll('[data-vos]').forEach(b => b.onclick = async () => {
+    const to = m.querySelector('#vo-role').value, reg = +m.querySelector('#vo-reg').value;
+    if (to !== 'lead' && !reg) return toast('منطقه را انتخاب کنید.', true);
+    try { await api(`/api/super/users/${b.dataset.vos}/role`, { body: { role: to, region_id: reg || undefined } }); VW.role = 0; U.O = null; toast('نقش تغییر کرد؛ حالا در تب کاربران است.'); loadViewers(); } catch (e) { toast(e.message, true); }
+  });
   m.querySelectorAll('[data-vws]').forEach(b => b.onclick = async () => {
     const box = m.querySelector(`[data-vr="e${b.dataset.vws}"]`), regions = readPick(box);
     if (!box.querySelector('[data-vall]').checked && !regions.length) return toast('دست‌کم یک منطقه را تیک بزنید.', true);
@@ -308,6 +319,15 @@ async function loadUsers() {
   if (U.tab !== 'users') return;
   renderUsers();
 }
+/* نقش‌هایی که مدیر سامانه می‌تواند به یک حساب بدهد */
+const roleKey = x => x.viewer ? 'viewer' : x.lead ? 'lead' : x.role;
+const ROLE_OPTS = () => [['region', 'مدیر منطقه'], ['fm', 'مدیر ثابت'], ['lead', leadL()], ['viewer', 'ناظر (فقط دیدن)']];
+const ROLE_HINT = {
+  region: 'مدیر منطقه‌ی منطقه‌ای می‌شود که بالا انتخاب شده؛ آن منطقه نباید مدیر منطقه‌ی فعال دیگری داشته باشد.',
+  fm: 'مدیر ثابت منطقه‌ی انتخاب‌شده می‌شود؛ اگر مدیر منطقه بود، دوره‌ی مدیریتش بسته می‌شود.',
+  lead: 'همه‌ی شهرها و مناطق را می‌بیند و مدیریت می‌کند؛ اگر منطقه‌اش مدیر منطقه‌ی دیگری داشته باشد، منطقه از حسابش برداشته می‌شود.',
+  viewer: 'فقط داشبورد و گزارش‌ها را می‌بیند (همه‌ی مناطق)؛ از این فهرست به تب «👁️ ناظرها» می‌رود و محدوده‌اش را آنجا می‌شود کم کرد.'
+};
 /* ردیف ویرایش یک کاربر: نام، کد ملی (نام کاربری)، منطقه و شیت */
 function editRowHTML(x, R) {
   const sup = x.role === 'super' && !x.lead, lead = !!x.lead;
@@ -316,7 +336,9 @@ function editRowHTML(x, R) {
     <div class="field" style="flex:1 1 150px"><label class="label" for="ed-nid">کد ملی (نام کاربری)</label><input id="ed-nid" value="${esc(x.nid)}" inputmode="numeric" maxlength="12" dir="ltr"></div>
     ${sup ? '' : `<div class="field" style="flex:1 1 150px"><label class="label" for="ed-region">${lead ? 'منطقه‌ی هتل‌های خودش (اختیاری)' : 'منطقه'}</label><select id="ed-region">${lead ? '<option value="0">— ندارد —</option>' : ''}${regOptions(R, x.region_id)}</select></div>
     <div class="field" style="flex:1 1 120px"><label class="label" for="ed-sheet">نام شیت در اکسل</label><input id="ed-sheet" value="${esc(x.sheet || '')}" maxlength="60" dir="ltr"></div>`}
+    ${full() && ['region', 'fm', 'lead'].includes(roleKey(x)) ? `<div class="field" style="flex:1 1 150px"><label class="label" for="ed-role">نقش</label><select id="ed-role">${ROLE_OPTS().map(([k, l]) => `<option value="${k}" ${k === roleKey(x) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : ''}
     <button class="btn" id="ed-save">ذخیره</button><button class="btn ghost" id="ed-cancel">انصراف</button></div>
+    ${full() ? '<p class="hint" id="ed-rhint" hidden></p>' : ''}
     <p class="hint">${roleName(x.role, x.lead)}${x.role === 'fm' ? ' · برای انتقال به منطقه یا شهر دیگر، منطقه را عوض کنید و نام شیتش در اکسل منطقه‌ی تازه را بنویسید (اگر نمی‌دانید خالی بگذارید): همین حساب منتقل می‌شود، گزارش‌های قبلی‌اش در منطقه‌ی قبلی می‌ماند و دوره‌اش در «عوامل» هم منتقل می‌شود' : ''} · اگر کد ملی را عوض کنید، این نفر از این به بعد با کد ملی تازه وارد می‌شود (رمزش همان قبلی است).</p><span class="err" id="ed-err"></span></td></tr>`;
 }
 /* خروجی یکجای همه‌ی شهرها: مدیران منطقه، مدیران ثابت، آشپزها، سایر عوامل و خلاصه‌ی هر منطقه (یک فایل) */
@@ -418,13 +440,21 @@ function renderUsers() {
   /* مدیر ثابت: با عوض شدن منطقه، شیت منطقه‌ی قبلی معنا ندارد */
   const er = m.querySelector('#ed-region'), ex = list.find(u => u.id === U.edit);
   if (er && ex && ex.role === 'fm') er.onchange = () => { const sh = m.querySelector('#ed-sheet'); sh.value = +er.value === ex.region_id ? ex.sheet || '' : ''; };
+  const ers = m.querySelector('#ed-role'); if (ers && ex) ers.onchange = () => { const h = m.querySelector('#ed-rhint'); h.hidden = ers.value === roleKey(ex); h.textContent = '🔁 ' + (ROLE_HINT[ers.value] || '') + ' رمز، گزارش‌ها و سابقه‌اش می‌ماند.'; };
   const ec = m.querySelector('#ed-cancel'); if (ec) ec.onclick = () => { U.edit = 0; renderUsers(); };
   const es = m.querySelector('#ed-save'); if (es) es.onclick = async () => {
     const x = list.find(u => u.id === U.edit), err = m.querySelector('#ed-err'), body = { name: m.querySelector('#ed-name').value, nid: m.querySelector('#ed-nid').value };
     if (!(x.role === 'super' && !x.lead)) { body.region_id = +m.querySelector('#ed-region').value; body.sheet = m.querySelector('#ed-sheet').value; }
+    const rs = m.querySelector('#ed-role'), to = rs && rs.value !== roleKey(x) ? rs.value : '';
     es.disabled = true; err.textContent = '';
     try {
       const r = await api(`/api/super/users/${x.id}/edit`, { body });
+      if (to) {
+        await api(`/api/super/users/${x.id}/role`, { body: { role: to, region_id: body.region_id || undefined } });
+        U.edit = 0; U.O = null;
+        toast(to === 'viewer' ? 'ناظر شد و به تب «👁️ ناظرها» رفت (همه‌ی مناطق را می‌بیند؛ آنجا می‌شود محدودش کرد).' : `نقش به «${roleName(to === 'lead' ? 'super' : to, to === 'lead')}» تغییر کرد؛ با ورود دوباره، پنل تازه را می‌بیند.`);
+        return loadUsers();
+      }
       U.edit = 0; U.O = null;
       toast(r.region ? `به «${r.region}» منتقل شد${r.staff ? ' (دوره‌اش در عوامل هم)' : ''}${r.entries ? `؛ ${fa(r.entries)} ورودی به او سپرده شد` : ''}.` : r.entries !== undefined && body.sheet && body.sheet.trim() ? (r.entries ? `ذخیره شد؛ ${fa(r.entries)} ورودی به او سپرده شد.` : `ذخیره شد، ولی در اکسل‌های واردشده شیتی به نام «${body.sheet.trim()}» پیدا نشد.`) : 'ذخیره شد.', r.entries === 0 && !!(body.sheet || '').trim());
       loadUsers();
