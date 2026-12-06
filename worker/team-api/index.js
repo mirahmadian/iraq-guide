@@ -273,7 +273,8 @@ async function fmEntry(u, entryId) {
   return e;
 }
 async function canSeeReport(u, reportId) {
-  const r = await one('SELECT r.*, u.region_id FROM reports r JOIN users u ON u.id = r.user_id WHERE r.id = ?', reportId);
+  /* منطقه‌ی گزارش = منطقه‌ی هفته‌ای که ورودی در آن است (نه منطقه‌ی فعلی نویسنده که ممکن است منتقل شده باشد) */
+  const r = await one('SELECT r.*, w.region_id FROM reports r JOIN entries e ON e.id = r.entry_id JOIN weeks w ON w.id = e.week_id WHERE r.id = ?', reportId);
   if (!r) fail(404, 'گزارش پیدا نشد.');
   if (u.role === 'fm' ? r.user_id !== u.id : u.role === 'region' && r.region_id !== u.region_id) fail(403, 'دسترسی ندارید.');
   return r;
@@ -283,8 +284,8 @@ const mediaOf = async (entryId, userId) => Promise.all((await all('SELECT * FROM
 
 async function defectRows(regionId, weekId, f = {}) {
   const rows = await all(`SELECT i.*, r.id AS rid, r.descr, r.updated AS rupdated, r.entry_id, u.id AS uid, u.name AS person, u.nid, e.hotel, e.company, e.siyahe, e.d_in, e.d_out, e.pilgrims
-    FROM items i JOIN reports r ON r.id = i.report_id JOIN users u ON u.id = r.user_id JOIN entries e ON e.id = r.entry_id
-    WHERE e.week_id = ? AND u.region_id = ? AND i.is_defect = 1 ORDER BY i.updated DESC`, weekId, regionId);
+    FROM items i JOIN reports r ON r.id = i.report_id JOIN users u ON u.id = r.user_id JOIN entries e ON e.id = r.entry_id JOIN weeks w ON w.id = e.week_id
+    WHERE e.week_id = ? AND w.region_id = ? AND i.is_defect = 1 ORDER BY i.updated DESC`, weekId, regionId);
   return rows.filter(r => (!f.person || r.uid === +f.person) && (!f.section || r.section === f.section) && (!f.result || (r.result || 'open') === f.result));
 }
 const RESULT = { fixed: 'رفع شد', follow: 'در حال پیگیری', open: 'رفع نشد' };
@@ -690,6 +691,41 @@ function staffRow(b, roles) {
   return { x: { ...x, d_start: JD.str(ds), d_end: JD.str(de) } };
 }
 
+/* ── انتقال بین مناطق (و شهرها) ──
+   دوره‌ی عوامل در منطقه‌ی قبلی «منتقل شد» بسته می‌شود و دوره‌ی تازه با همان تاریخ‌ها در منطقه‌ی مقصد باز می‌شود (prev_id = دوره‌ی قبلی).
+   سابقه در staff_moves هر دو دوره می‌ماند تا هر دو منطقه ببینند از کجا آمده و به کجا رفته است. */
+async function regionName(id) { const r = await one('SELECT name, city FROM regions WHERE id = ?', id); return !r ? '' : r.city && !r.name.includes(r.city) ? `${r.city} · ${r.name}` : r.name; }
+async function staffTransferStmts(s, to, by, now, strict = true) {
+  if (s.region_id === to) fail(400, 'همین الان در همین منطقه است.');
+  const [fromN, toN] = [await regionName(s.region_id), await regionName(to)], q = [];
+  const close = [prep("UPDATE staff SET status = 'moved', left_at = ?, updated = ?, by = ? WHERE id = ?", JD.str(JD.today()), now, by, s.id),
+    prep('INSERT INTO staff_moves (staff_id, from_hotel, to_hotel, ts, by) VALUES (?, ?, ?, ?, ?)', s.id, s.hotel || '', '➜ ' + toN, now, by)];
+  /* در مقصد از قبل دوره‌ی فعال دارد: فقط دوره‌ی این منطقه بسته می‌شود */
+  if (await one("SELECT 1 FROM staff WHERE region_id = ? AND nid = ? AND status = 'active'", to, s.nid)) { if (strict) fail(400, `«${s.first} ${s.last}» در منطقه‌ی مقصد الان دوره‌ی فعال دارد.`); return close; }
+  /* اگر منطقه‌ی مقصد فهرست نقش جدا دارد و این نقش در آن نیست، اضافه می‌شود */
+  const c = await one('SELECT roles FROM staff_cfg WHERE region_id = ?', to), roles = c ? json(c.roles) || [] : null;
+  if (roles && !roles.includes(s.role)) q.push(prep('UPDATE staff_cfg SET roles = ?, updated = ? WHERE region_id = ?', JSON.stringify([...roles, s.role]), now, to));
+  q.push(...close,
+    prep(`INSERT INTO staff (region_id, first, last, nid, role, hotel, d_start, d_end, note, prev_id, created, updated, by) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)`,
+      to, s.first, s.last, s.nid, s.role, s.d_start, s.d_end, s.note, s.id, now, now, by),
+    prep("INSERT INTO staff_moves (staff_id, from_hotel, to_hotel, ts, by) SELECT MAX(id), ?, '', ?, ? FROM staff WHERE prev_id = ? AND region_id = ?", fromN + ' ➜', now, by, s.id, to));
+  return q;
+}
+/* مدیر ثابت با همان حساب (همان کد ملی و رمز) به منطقه‌ی دیگر می‌رود: ورودی‌های بی‌گزارشِ منطقه‌ی قبلی از او گرفته می‌شود،
+   گزارش‌های ثبت‌شده سر جای منطقه‌ی قبلی می‌ماند، و اگر نام شیت داده شود هتل‌های همان شیت در اکسل‌های منطقه‌ی تازه به او سپرده می‌شود.
+   دوره‌ی فعالش در «عوامل» منطقه‌ی قبلی هم با او منتقل می‌شود. فعال/غیرفعال بودن حساب دست نمی‌خورد. */
+async function transferFm(t, to, sheet, by) {
+  if (t.role !== 'fm') fail(400, 'فقط مدیر ثابت این‌طور منتقل می‌شود؛ مدیر منطقه را سرپرست مناطق از «🔀 جابجایی» منتقل می‌کند.');
+  if (!await one('SELECT 1 FROM regions WHERE id = ?', to)) fail(400, 'منطقه‌ی مقصد پیدا نشد.');
+  if (t.region_id === to) fail(400, 'همین الان در همین منطقه است.');
+  const now = Date.now(), st = t.region_id && await one("SELECT * FROM staff WHERE region_id = ? AND nid = ? AND status = 'active'", t.region_id, t.nid);
+  const q = [prep(`DELETE FROM assign WHERE user_id = ?1 AND entry_id NOT IN (SELECT entry_id FROM reports WHERE user_id = ?1) AND entry_id NOT IN (SELECT entry_id FROM media WHERE user_id = ?1)`, t.id),
+    prep('UPDATE users SET region_id = ?, sheet = ? WHERE id = ?', to, sheet || null, t.id)];
+  if (st) q.push(...await staffTransferStmts(st, to, by, now, false));
+  await DB.batch(q);
+  return { ok: true, entries: await syncSheet(t.id), staff: !!st, region: await regionName(to) };
+}
+
 /* ── routes ── */
 async function api(req, url, u) {
   const p = url.pathname, m = req.method === 'POST' && ['PUT', 'DELETE'].includes(url.searchParams.get('_m')) ? url.searchParams.get('_m') : req.method;
@@ -919,9 +955,9 @@ async function api(req, url, u) {
           (SELECT COUNT(*) FROM users x WHERE x.region_id = r.id AND x.role = 'fm' AND x.active = 1) AS fm_active,
           (SELECT COUNT(*) FROM users x JOIN users c ON c.id = x.created_by WHERE x.region_id = r.id AND x.role = 'fm' AND c.role = 'region') AS fm_by_region,
           (SELECT COUNT(*) FROM weeks w WHERE w.region_id = r.id) AS weeks,
-          (SELECT COUNT(*) FROM reports rp JOIN users x ON x.id = rp.user_id WHERE x.region_id = r.id) AS reports,
-          (SELECT COUNT(*) FROM items i JOIN reports rp ON rp.id = i.report_id JOIN users x ON x.id = rp.user_id WHERE x.region_id = r.id AND i.is_defect = 1) AS defects,
-          (SELECT MAX(rp.updated) FROM reports rp JOIN users x ON x.id = rp.user_id WHERE x.region_id = r.id) AS last_report
+          (SELECT COUNT(*) FROM reports rp JOIN entries e ON e.id = rp.entry_id JOIN weeks w ON w.id = e.week_id WHERE w.region_id = r.id) AS reports,
+          (SELECT COUNT(*) FROM items i JOIN reports rp ON rp.id = i.report_id JOIN entries e ON e.id = rp.entry_id JOIN weeks w ON w.id = e.week_id WHERE w.region_id = r.id AND i.is_defect = 1) AS defects,
+          (SELECT MAX(rp.updated) FROM reports rp JOIN entries e ON e.id = rp.entry_id JOIN weeks w ON w.id = e.week_id WHERE w.region_id = r.id) AS last_report
         FROM regions r ORDER BY r.city, r.name`);
       await run(`INSERT INTO region_terms (region_id, user_id, name, start, end) SELECT region_id, id, name, created, CASE WHEN active = 1 THEN NULL ELSE COALESCE(last_login, created) END
         FROM users WHERE (role = 'region' OR lead = 1) AND region_id IS NOT NULL AND id NOT IN (SELECT user_id FROM region_terms)`);
@@ -933,8 +969,8 @@ async function api(req, url, u) {
           (SELECT COUNT(*) FROM assign a JOIN entries e ON e.id = a.entry_id WHERE a.user_id = x.id
             AND e.week_id = (SELECT w.id FROM weeks w WHERE w.region_id = x.region_id ORDER BY w.imported DESC LIMIT 1)) AS hotels
         FROM users x WHERE x.region_id IS NOT NULL AND (x.role IN ('fm', 'region') OR x.lead = 1) ORDER BY x.lead DESC, x.role DESC, x.name`);
-      const open = await all(`SELECT x.region_id, COUNT(*) AS n FROM items i JOIN reports rp ON rp.id = i.report_id JOIN users x ON x.id = rp.user_id
-        WHERE i.is_defect = 1 AND IFNULL(i.result, '') != 'fixed' GROUP BY x.region_id`);
+      const open = await all(`SELECT w.region_id, COUNT(*) AS n FROM items i JOIN reports rp ON rp.id = i.report_id JOIN entries e ON e.id = rp.entry_id JOIN weeks w ON w.id = e.week_id
+        WHERE i.is_defect = 1 AND IFNULL(i.result, '') != 'fixed' GROUP BY w.region_id`);
       const today = JD.str(JD.today()), soon = JD.str(JD.today() + 5);
       const staff = await all("SELECT region_id, role, COUNT(*) AS n, SUM(d_end <= ?) AS soon FROM staff WHERE status = 'active' GROUP BY region_id, role", soon);
       people.forEach(x => { x.perms = x.role === 'region' ? permsOf(x) : null; });
@@ -1166,6 +1202,10 @@ async function api(req, url, u) {
           return { ok: true, entries: sheet !== t.sheet || region !== t.region_id ? await syncSheet(t.id) : undefined };
         }
         const region = b.region_id ? +b.region_id : t.region_id; if (!await one('SELECT 1 FROM regions WHERE id = ?', region)) fail(400, 'منطقه نامعتبر');
+        if (t.role === 'fm' && region !== t.region_id) {
+          await run('UPDATE users SET name = ?, nid = ? WHERE id = ?', name, nid, t.id);
+          return transferFm({ ...t, name, nid }, region, b.sheet !== undefined ? String(b.sheet || '').trim().slice(0, 60) || null : null, u.id);
+        }
         if (t.role === 'region' && t.active && region !== t.region_id) await mgrTaken(region, t.id);
         if (region !== t.region_id && await one('SELECT 1 FROM assign WHERE user_id = ?', t.id)) fail(400, 'این نفر در هفته‌های منطقه‌ی فعلی ورودی دارد و جابه‌جا نمی‌شود.');
         const sheet = b.sheet !== undefined ? String(b.sheet || '').trim().slice(0, 60) || null : t.sheet;
@@ -1276,7 +1316,9 @@ async function api(req, url, u) {
       const known = new Map((await all('SELECT * FROM users WHERE nid IN (SELECT value FROM json_each(?))', JSON.stringify(owners.map(o => o.nid)))).map(x => [x.nid, x]));
       for (const o of owners) {
         const x = known.get(o.nid);
-        if (x && x.region_id !== R) fail(400, `کد ملی ${o.nid} در منطقه‌ی دیگری ثبت شده است.`);
+        if (x && x.region_id !== R) fail(400, x.role === 'fm'
+          ? `«${x.name}» (کد ملی ${o.nid}، شیت «${o.s.sheet}») الان مدیر ثابت «${await regionName(x.region_id) || 'بدون منطقه'}» است. اول او را از تب «مدیران ثابت» ← «🔀 آوردن از منطقه‌ی دیگر» به این منطقه بیاورید، بعد دوباره وارد کنید.`
+          : `کد ملی ${o.nid} در منطقه‌ی دیگری ثبت شده است.`);
         if (x && x.role === 'super') fail(400, `کد ملی ${o.nid} مال مدیر سامانه است.`);
       }
       let w = await one('SELECT * FROM weeks WHERE region_id = ? AND title = ?', R, title);
@@ -1328,6 +1370,25 @@ async function api(req, url, u) {
         R, nid, name, String(b.sheet || '').trim().slice(0, 60) || null, h.salt, h.hash, h.must, Date.now(), u.id);
       return { name, nid, password: h.pw, temporary: !!h.must, entries: await syncSheet(nu.id) };
     }
+    /* فهرست همه‌ی مناطق و شهرها برای انتخاب مقصد انتقال */
+    if (p === '/api/admin/regions' && m === 'GET') return (await all('SELECT id, name, city FROM regions ORDER BY city, name')).filter(r => r.id !== R);
+    /* انتقال مدیر ثابت همین منطقه به منطقه‌ی دیگر */
+    if ((mm = p.match(/^\/api\/admin\/users\/(\d+)\/transfer$/)) && m === 'POST') {
+      need('fm');
+      const t = await one("SELECT * FROM users WHERE id = ? AND region_id = ? AND role = 'fm'", +mm[1], R); if (!t) fail(404, 'این مدیر ثابت در این منطقه پیدا نشد.');
+      const b = await body(); return transferFm(t, +b.region_id, null, u.id);
+    }
+    /* آوردن مدیر ثابتی که حسابش در منطقه‌ی دیگر است (با کد ملی): بار اول فقط نام و منطقه‌اش برمی‌گردد تا تأیید شود */
+    if (p === '/api/admin/users/pull' && m === 'POST') {
+      need('fm');
+      const b = await body(), nid = nidNormalize(b.nid); if (!nidValid(nid)) fail(400, 'کد ملی معتبر نیست.');
+      const t = await one('SELECT * FROM users WHERE nid = ?', nid);
+      if (!t) fail(404, 'حسابی با این کد ملی نیست؛ از «افزودن دستی» بسازید.');
+      if (t.role !== 'fm') fail(400, 'این کد ملی مال مدیر ثابت نیست.');
+      if (t.region_id === R) fail(400, `«${t.name}» همین الان در همین منطقه است.`);
+      if (!b.confirm) return { name: t.name, region: await regionName(t.region_id) || 'بدون منطقه', active: !!t.active };
+      return transferFm(t, R, String(b.sheet || '').trim().slice(0, 60) || null, u.id);
+    }
     if ((mm = p.match(/^\/api\/admin\/users\/(\d+)\/(reset|active|passkeys|edit)$/)) && m === 'POST') {
       const t = await one("SELECT * FROM users WHERE id = ? AND region_id = ? AND role IN ('fm', 'region')", +mm[1], R); if (!t) fail(404, 'پیدا نشد');
       /* حساب مدیر منطقه را این‌جا فقط خودش (یا مدیر سامانه) ویرایش می‌کند و فقط نام و شیت؛ رمز و فعال/غیرفعال در پنل مدیر سامانه است */
@@ -1346,7 +1407,7 @@ async function api(req, url, u) {
       const people = await all(`SELECT u.id, u.name, u.nid, COUNT(a.entry_id) AS entries, COUNT(r.id) AS reported, MAX(r.updated) AS last,
           GROUP_CONCAT(DISTINCT e.hotel) AS hotels, SUM(e.pilgrims) AS pilgrims
         FROM users u JOIN assign a ON a.user_id = u.id JOIN entries e ON e.id = a.entry_id AND e.week_id = ? LEFT JOIN reports r ON r.entry_id = e.id AND r.user_id = u.id
-        WHERE u.region_id = ? GROUP BY u.id ORDER BY u.name`, wid, R);
+        GROUP BY u.id ORDER BY u.name`, wid);
       const defects = (await defectRows(R, wid)).map(d => ({ key: d.rid + '|' + d.qid, report_id: d.rid, qid: d.qid, uid: d.uid, person: d.person, hotel: d.hotel, company: d.company, siyahe: d.siyahe,
         d_in: d.d_in, d_out: d.d_out, pilgrims: d.pilgrims, section: d.section, question: d.question, answer: d.answer_label, reasons: json(d.reasons), day: d.day,
         actions: json(d.actions), actionText: d.action_text, result: d.result, resultNote: d.result_note, updated: d.updated, descr: d.descr, entry_id: d.entry_id }));
@@ -1438,6 +1499,16 @@ async function api(req, url, u) {
       if (ch.length) await DB.batch(ch.flatMap(r => [prep('UPDATE staff SET hotel = ?, updated = ?, by = ? WHERE id = ?', hotel, now, u.id, r.id), prep('INSERT INTO staff_moves (staff_id, from_hotel, to_hotel, ts, by) VALUES (?, ?, ?, ?, ?)', r.id, r.hotel, hotel, now, u.id)]));
       return { ok: true, moved: ch.map(r => ({ id: r.id, from: r.hotel || '' })) };
     }
+    /* انتقال یک نفر از عوامل به منطقه‌ی دیگر؛ اگر مدیر ثابتی با همین کد ملی در این منطقه حساب دارد، حسابش هم منتقل می‌شود */
+    if (p === '/api/admin/staff/transfer' && m === 'POST') {
+      const b = await body(), to = +b.region_id, s0 = await one("SELECT * FROM staff WHERE id = ? AND region_id = ? AND status = 'active'", +b.id, R);
+      if (!s0) fail(404, 'این دوره پیدا نشد یا دیگر فعال نیست.');
+      if (!await one('SELECT 1 FROM regions WHERE id = ?', to)) fail(400, 'منطقه‌ی مقصد را انتخاب کنید.');
+      const fmU = await one("SELECT * FROM users WHERE nid = ? AND region_id = ? AND role = 'fm'", s0.nid, R);
+      if (fmU && can(u, 'fm')) { const r = await transferFm(fmU, to, null, u.id); if (r.staff) return { ...r, account: true }; }
+      await DB.batch(await staffTransferStmts(s0, to, u.id, Date.now()));
+      return { ok: true, region: await regionName(to), account: false };
+    }
     /* تمدید: دوره‌ی فعلی «تمدیدشده» می‌شود و دوره‌ی تازه با همان مشخصات و تاریخ‌های تازه ساخته می‌شود */
     if (p === '/api/admin/staff/extend' && m === 'POST') {
       const b = await body(), old = await one("SELECT * FROM staff WHERE id = ? AND region_id = ? AND status = 'active'", +b.id, R); if (!old) fail(404, 'این دوره پیدا نشد یا دیگر فعال نیست.');
@@ -1466,7 +1537,7 @@ async function api(req, url, u) {
       const b = await body(), s0 = await one('SELECT * FROM staff WHERE id = ? AND region_id = ?', +b.id, R); if (!s0) fail(404, 'پیدا نشد');
       const q = [prep('DELETE FROM staff_moves WHERE staff_id = ?', s0.id), prep('DELETE FROM staff WHERE id = ?', s0.id)];
       /* اگر دوره‌ی تمدیدشده‌ی قبلی دارد، همان دوباره فعال می‌شود */
-      if (s0.prev_id && s0.status === 'active') q.push(prep("UPDATE staff SET status = 'active' WHERE id = ? AND status = 'extended'", s0.prev_id));
+      if (s0.prev_id && s0.status === 'active') q.push(prep("UPDATE staff SET status = 'active', left_at = NULL WHERE id = ? AND status IN ('extended', 'moved')", s0.prev_id));
       q.push(prep('UPDATE staff SET prev_id = ? WHERE prev_id = ?', s0.prev_id, s0.id));
       await DB.batch(q); return { ok: true };
     }
@@ -1516,7 +1587,7 @@ async function api(req, url, u) {
       const person = +url.searchParams.get('person') || 0;
       const reps = await all(`SELECT r.id AS rid, r.descr, r.updated, u.name AS person, u.nid, e.hotel, e.company, e.siyahe, e.d_in, e.d_out, e.pilgrims
         FROM reports r JOIN users u ON u.id = r.user_id JOIN entries e ON e.id = r.entry_id
-        WHERE e.week_id = ?1 AND u.region_id = ?2 AND (?3 = 0 OR u.id = ?3) ORDER BY u.name, e.hotel, e.d_in, e.row_no`, wid, R, person);
+        WHERE e.week_id = ?1 AND (?2 = 0 OR u.id = ?2) ORDER BY u.name, e.hotel, e.d_in, e.row_no`, wid, person);
       const its = await all(`SELECT i.report_id, i.qid, i.question, i.answer_label, i.is_defect, i.result FROM items i JOIN reports r ON r.id = i.report_id JOIN entries e ON e.id = r.entry_id
         WHERE e.week_id = ? AND r.id IN (SELECT value FROM json_each(?))`, wid, JSON.stringify(reps.map(r => r.rid)));
       const cols = (await formOf(R)).sections.flatMap(sec => sec.questions.map(q => ({ id: q.id, t: q.text })));

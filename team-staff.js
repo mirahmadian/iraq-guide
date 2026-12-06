@@ -151,7 +151,7 @@ function scoreOf(r) { const ids = new Set(S.d.rows.filter(x => x.nid === r.nid).
 /* خروجی اکسل عوامل: همان ردیف‌هایی که فهرست نشان می‌دهد (فیلتر نقش، جستجو و «دوره‌های تمام‌شده») */
 async function staffXlsx() {
   const rows = (S.hist ? S.d.rows : active()).filter(match).sort((a, b) => (a.role > b.role) - (a.role < b.role) || (a.hotel || '').localeCompare(b.hotel || '', 'fa') || nameOf(a).localeCompare(nameOf(b), 'fa'));
-  const ST = { active: 'فعال', extended: 'تمدید شد', left: 'پایان مأموریت' };
+  const ST = { active: 'فعال', extended: 'تمدید شد', left: 'پایان مأموریت', moved: 'منتقل شد به منطقه‌ی دیگر' };
   const ans = e => e ? e.answers.map(a => `${a.q}: ${evAns(a)}`).join(' | ') : '';
   const RL = S.d.regionCity && !S.d.region.includes(S.d.regionCity) ? `${S.d.regionCity} - ${S.d.region}` : S.d.region;
   await saveBook(`عوامل-${RL}-${S.d.today.replace(/\//g, '-')}.xlsx`, [{ name: 'عوامل', title: `عوامل ${RL} · ${faS(S.d.today)}${S.role ? ' · ' + S.role : ''}${S.q ? ' · جستجو: ' + S.q : ''}`,
@@ -172,9 +172,9 @@ function renderList() {
         <td>${esc(r.role)}</td>
         <td>${r.status === 'active' ? `<button class="st-hbtn" data-mv="${r.id}">${r.hotel ? esc(r.hotel) : '<span class="dim">بدون هتل</span>'} <span aria-hidden="true">⇄</span></button>` : esc(r.hotel || '—')}</td>
         <td class="num">${faS(firstStart(r))}</td><td class="num">${r.prev_id ? faS(r.d_start) : '<span class="dim">—</span>'}</td><td class="num">${faS(r.d_end)}</td>
-        <td>${r.status === 'active' ? `<span class="pill ${L === 'over' ? 'bad' : L === 'near' ? 'bad' : n <= 10 ? 'warn' : 'ok'}">${daysTxt(n)}</span>` : `<span class="pill mute">${r.status === 'left' ? 'خارج شد' + (r.left_at ? ' ' + faS(r.left_at.slice(5)) : '') : 'تمدید شد'}</span>`}</td>
+        <td>${r.status === 'active' ? `<span class="pill ${L === 'over' ? 'bad' : L === 'near' ? 'bad' : n <= 10 ? 'warn' : 'ok'}">${daysTxt(n)}</span>` : `<span class="pill mute">${r.status === 'left' ? 'خارج شد' + (r.left_at ? ' ' + faS(r.left_at.slice(5)) : '') : r.status === 'moved' ? 'منتقل شد' + (r.left_at ? ' ' + faS(r.left_at.slice(5)) : '') : 'تمدید شد'}</span>`}</td>
         <td>${(sc => sc ? `<button class="linkish" data-evv="${r.id}" title="دیدن پاسخ‌ها">${scoreTag(sc.score)}</button>` : '<span class="dim">—</span>')(scoreOf(r))}</td>
-        <td class="st-act">${r.status === 'active' ? `<button class="btn small ghost" data-ext="${r.id}" title="دوره‌ی تازه برای همین نفر">🔁 تمدید</button><button class="btn small ghost" data-leave="${r.id}">🚪 پایان مأموریت</button>` : r.status === 'left' ? `<button class="btn small ghost" data-unleave="${r.id}">↩️</button>` : ''}
+        <td class="st-act">${r.status === 'active' ? `<button class="btn small ghost" data-ext="${r.id}" title="دوره‌ی تازه برای همین نفر">🔁 تمدید</button><button class="btn small ghost" data-leave="${r.id}">🚪 پایان مأموریت</button><button class="btn small ghost" data-xfer="${r.id}" title="انتقال به منطقه یا شهر دیگر">🔀 منطقه</button>` : r.status === 'left' ? `<button class="btn small ghost" data-unleave="${r.id}">↩️</button>` : ''}
           <button class="btn small ghost" data-eval="${r.id}" title="ارزشیابی عملکرد">⭐</button><button class="btn small ghost" data-edit="${r.id}" title="ویرایش">✏️</button><button class="btn small ghost" data-hist="${r.id}" title="سابقه">🕘</button></td></tr>`; }).join('')
       || `<tr><td colspan="9" class="empty">${S.d.rows.length ? 'کسی با این جستجو پیدا نشد.' : 'هنوز نیرویی ثبت نشده است. از «⚡ ثبت سریع» بالا، «➕ نیروی تازه» یا «📄 ورود از اکسل» شروع کنید.'}</td></tr>`}
     </tbody></table></div>
@@ -192,6 +192,7 @@ function bindRowActions(box) {
   box.querySelectorAll('[data-unleave]').forEach(b => b.onclick = async () => { try { await api('/api/admin/staff/leave', { body: { id: +b.dataset.unleave, undo: 1 } }); toast('دوباره فعال شد'); reload(); } catch (e) { toast(e.message, true); } });
   box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editDlg(byId(b.dataset.edit)));
   box.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => histDlg(byId(b.dataset.hist)));
+  box.querySelectorAll('[data-xfer]').forEach(b => b.onclick = () => xferDlg(byId(b.dataset.xfer)));
   box.querySelectorAll('[data-eval]').forEach(b => b.onclick = () => evalDlg(byId(b.dataset.eval)));
   box.querySelectorAll('[data-evv]').forEach(b => b.onclick = () => { const r = byId(b.dataset.evv), e = scoreOf(r);
     dlg('⭐ ارزشیابی ' + nameOf(r), `<div>نمره: ${scoreTag(e.score)} <span class="dim">${fmtTs(e.t)}</span></div><ol style="padding-inline-start:20px;line-height:2">${e.answers.map(a => `<li>${esc(a.q)}: <b>${esc(evAns(a))}</b></li>`).join('')}</ol>${e.note ? `<div>💬 ${esc(e.note)}</div>` : ''}`, true); });
@@ -444,12 +445,28 @@ function evalDlg(r) {
 }
 function histDlg(r) {
   const P = S.d.rows.filter(x => x.nid === r.nid).sort((a, b) => JD.num(b.d_start) - JD.num(a.d_start));
-  const ST = { active: ['فعال', 'ok'], extended: ['تمدید شد', 'info'], left: ['خارج شد', 'mute'] };
+  const ST = { active: ['فعال', 'ok'], extended: ['تمدید شد', 'info'], left: ['خارج شد', 'mute'], moved: ['منتقل شد', 'mute'] };
   dlg('🕘 سابقه‌ی ' + nameOf(r), `<div class="dim num" style="font-size:12px">کد ملی ${faS(r.nid)} · ${esc(r.role)}</div>
     ${P.map(p => { const mv = S.d.moves.filter(m => m.staff_id === p.id).reverse();
       return `<div class="st-per"><div class="row" style="justify-content:space-between"><b class="num">${faS(p.d_start)} تا ${faS(p.d_end)}</b><span class="pill ${ST[p.status][1]}">${ST[p.status][0]}${p.left_at ? ' ' + faS(p.left_at) : ''}</span></div>
         <div class="dim" style="font-size:12.5px">هتل: ${esc(p.hotel || '—')}${p.note ? ' · ' + esc(p.note) : ''}</div>
         ${mv.length ? `<ul class="st-mv">${mv.map(m => `<li><span class="num">${fmtTs(m.ts)}</span> ${esc(m.from_hotel || 'بدون هتل')} ← <b>${esc(m.to_hotel || 'بدون هتل')}</b>${m.by ? ` <span class="dim">(${esc(m.by)})</span>` : ''}</li>`).join('')}</ul>` : ''}</div>`; }).join('')}`, true);
+}
+/* انتقال به منطقه یا شهر دیگر: دوره در این منطقه «منتقل شد» بسته می‌شود و با همان تاریخ‌ها در منطقه‌ی مقصد ادامه پیدا می‌کند.
+   اگر مدیر ثابتی با همین کد ملی در این منطقه حساب دارد، حسابش (همان کد ملی و رمز) هم منتقل می‌شود. */
+async function xferDlg(r) {
+  let regs; try { regs = await api('/api/admin/regions'); } catch (e) { return toast(e.message, true); }
+  if (!regs.length) return toast('منطقه‌ی دیگری تعریف نشده است.', true);
+  const lab = g => g.city && !g.name.includes(g.city) ? `${g.city} · ${g.name}` : g.name;
+  const D = dlg('🔀 انتقال ' + nameOf(r), `<p class="hint">«${esc(nameOf(r))}» (${esc(r.role)}) از این منطقه برداشته می‌شود و با همان تاریخ‌های مأموریت (تا ${faS(r.d_end)}) در فهرست عوامل منطقه‌ی مقصد قرار می‌گیرد. سابقه‌اش در هر دو منطقه می‌ماند. هتل او را مدیر منطقه‌ی مقصد تعیین می‌کند.${r.role === 'مدیر ثابت' ? ' اگر حساب کاربری مدیر ثابت در سامانه دارد، همان حساب (بدون حذف یا غیرفعال کردن) به منطقه‌ی مقصد می‌رود و گزارش‌های ثبت‌شده‌اش در این منطقه می‌ماند.' : ''}</p>
+    <div class="field"><label class="label" for="xf-to">منطقه‌ی مقصد</label><select id="xf-to"><option value="">— انتخاب کنید —</option>${regs.map(g => `<option value="${g.id}">${esc(lab(g))}</option>`).join('')}</select></div>
+    <div class="rr-act"><button class="btn" data-a="ok">🔀 انتقال</button><button class="btn ghost" data-a="x">انصراف</button></div>`);
+  D.$('[data-a=x]').onclick = D.close;
+  D.$('[data-a=ok]').onclick = async e => { const to = +D.$('#xf-to').value; if (!to) return toast('منطقه‌ی مقصد را انتخاب کنید.', true);
+    e.target.disabled = true;
+    try { const x = await api('/api/admin/staff/transfer', { body: { id: r.id, region_id: to } });
+      toast(`«${nameOf(r)}» به «${x.region}» منتقل شد${x.account ? '؛ حساب کاربری‌اش هم منتقل شد' : ''}.`); D.close(); reload();
+    } catch (er) { e.target.disabled = false; toast(er.message, true); } };
 }
 function rolesDlg() {
   let roles = [...S.d.roles];

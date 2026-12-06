@@ -232,7 +232,7 @@ function editRowHTML(x, R) {
     ${sup ? '' : `<div class="field" style="flex:1 1 150px"><label class="label" for="ed-region">${lead ? 'منطقه‌ی هتل‌های خودش (اختیاری)' : 'منطقه'}</label><select id="ed-region">${lead ? '<option value="0">— ندارد —</option>' : ''}${regOptions(R, x.region_id)}</select></div>
     <div class="field" style="flex:1 1 120px"><label class="label" for="ed-sheet">نام شیت در اکسل</label><input id="ed-sheet" value="${esc(x.sheet || '')}" maxlength="60" dir="ltr"></div>`}
     <button class="btn" id="ed-save">ذخیره</button><button class="btn ghost" id="ed-cancel">انصراف</button></div>
-    <p class="hint">${roleName(x.role, x.lead)} · اگر کد ملی را عوض کنید، این نفر از این به بعد با کد ملی تازه وارد می‌شود (رمزش همان قبلی است).</p><span class="err" id="ed-err"></span></td></tr>`;
+    <p class="hint">${roleName(x.role, x.lead)}${x.role === 'fm' ? ' · برای انتقال به منطقه یا شهر دیگر، منطقه را عوض کنید و نام شیتش در اکسل منطقه‌ی تازه را بنویسید (اگر نمی‌دانید خالی بگذارید): همین حساب منتقل می‌شود، گزارش‌های قبلی‌اش در منطقه‌ی قبلی می‌ماند و دوره‌اش در «عوامل» هم منتقل می‌شود' : ''} · اگر کد ملی را عوض کنید، این نفر از این به بعد با کد ملی تازه وارد می‌شود (رمزش همان قبلی است).</p><span class="err" id="ed-err"></span></td></tr>`;
 }
 /* خروجی یکجای همه‌ی شهرها: مدیران منطقه، مدیران ثابت، آشپزها، سایر عوامل و خلاصه‌ی هر منطقه (یک فایل) */
 async function allXlsx(btn) {
@@ -249,7 +249,7 @@ async function allXlsx(btn) {
     const perms = u => { const p = u.perms == null ? ['fm', 'staff'] : String(u.perms).split(','); return [p.includes('fm') ? 'تعریف مدیران ثابت' : '', p.includes('staff') ? 'تعریف آشپزها و عوامل' : ''].filter(Boolean).join('، ') || 'هیچ'; };
     /* عوامل: آخرین دوره‌ی هر نفر + آغاز اولین دوره + آخرین تمدید */
     const byId = new Map(d.staff.map(x => [x.id, x])), first = x => { let y = x, n = 0; while (y.prev_id && byId.has(y.prev_id) && n++ < 50) y = byId.get(y.prev_id); return y.d_start; };
-    const cur = d.staff.filter(x => x.status !== 'extended'), today = JDP.num(d.today);
+    const cur = d.staff.filter(x => x.status !== 'extended' && x.status !== 'moved'), today = JDP.num(d.today);
     const sRow = x => { const ids = d.staff.filter(y => y.region_id === x.region_id && y.nid === x.nid).map(y => y.id), e = lastEval('staff', ids);
       return [x.city, x.region, x.first, x.last, x.nid, x.role, x.hotel || '', first(x), x.prev_id ? x.d_start : '', x.d_end, x.status === 'active' ? JDP.num(x.d_end) - today : '', x.status === 'active' ? 'فعال' : 'پایان مأموریت', x.left_at || '', e ? e.score : '']; };
     const sHead = ['شهر', 'منطقه', 'نام', 'نام خانوادگی', 'کد ملی', 'سمت', 'هتل محل خدمت', 'آغاز مأموریت', 'آخرین تمدید', 'پایان مأموریت', 'روز مانده', 'وضعیت', 'تاریخ خروج واقعی', 'نمره‌ی ارزیابی'];
@@ -330,6 +330,9 @@ function renderUsers() {
       m.querySelector('#th-x').onclick = () => { m.querySelector('#th-box').innerHTML = ''; }; m.querySelector('#th-box').scrollIntoView({ block: 'nearest' });
     } catch (e) { toast(e.message, true); } });
   m.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { U.edit = +b.dataset.edit; renderUsers(); const i = m.querySelector('#ed-name'); if (i) i.focus(); });
+  /* مدیر ثابت: با عوض شدن منطقه، شیت منطقه‌ی قبلی معنا ندارد */
+  const er = m.querySelector('#ed-region'), ex = list.find(u => u.id === U.edit);
+  if (er && ex && ex.role === 'fm') er.onchange = () => { const sh = m.querySelector('#ed-sheet'); sh.value = +er.value === ex.region_id ? ex.sheet || '' : ''; };
   const ec = m.querySelector('#ed-cancel'); if (ec) ec.onclick = () => { U.edit = 0; renderUsers(); };
   const es = m.querySelector('#ed-save'); if (es) es.onclick = async () => {
     const x = list.find(u => u.id === U.edit), err = m.querySelector('#ed-err'), body = { name: m.querySelector('#ed-name').value, nid: m.querySelector('#ed-nid').value };
@@ -338,7 +341,7 @@ function renderUsers() {
     try {
       const r = await api(`/api/super/users/${x.id}/edit`, { body });
       U.edit = 0; U.O = null;
-      toast(r.entries !== undefined && body.sheet && body.sheet.trim() ? (r.entries ? `ذخیره شد؛ ${fa(r.entries)} ورودی به او سپرده شد.` : `ذخیره شد، ولی در اکسل‌های واردشده شیتی به نام «${body.sheet.trim()}» پیدا نشد.`) : 'ذخیره شد.', r.entries === 0 && !!(body.sheet || '').trim());
+      toast(r.region ? `به «${r.region}» منتقل شد${r.staff ? ' (دوره‌اش در عوامل هم)' : ''}${r.entries ? `؛ ${fa(r.entries)} ورودی به او سپرده شد` : ''}.` : r.entries !== undefined && body.sheet && body.sheet.trim() ? (r.entries ? `ذخیره شد؛ ${fa(r.entries)} ورودی به او سپرده شد.` : `ذخیره شد، ولی در اکسل‌های واردشده شیتی به نام «${body.sheet.trim()}» پیدا نشد.`) : 'ذخیره شد.', r.entries === 0 && !!(body.sheet || '').trim());
       loadUsers();
     } catch (e) { es.disabled = false; err.textContent = e.message; }
   };
