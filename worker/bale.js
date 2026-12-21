@@ -71,7 +71,7 @@ export async function handleBalePublic(p, req, env, body, dev, json, err, limite
       const pend = await env.DB.prepare('SELECT dev FROM bale_pending WHERE chat_id = ?').bind(chat).first();
       await env.DB.batch([
         env.DB.prepare(`INSERT INTO bale_users (chat_id, phone, name, dev, created, active) VALUES (?1, ?2, ?3, ?4, ?5, 1)
-          ON CONFLICT(chat_id) DO UPDATE SET phone = ?2, name = ?3, dev = COALESCE(?4, dev), active = 1`).bind(chat, normPhone(m.contact.phone_number), name, pend ? pend.dev : null, Date.now()),
+          ON CONFLICT(chat_id) DO UPDATE SET phone = ?2, name = ?3, dev = COALESCE(?4, dev), active = 1, cancelled = NULL`).bind(chat, normPhone(m.contact.phone_number), name, pend ? pend.dev : null, Date.now()),
         env.DB.prepare('DELETE FROM bale_pending WHERE chat_id = ?').bind(chat)
       ]);
       await bale(env, 'sendMessage', { chat_id: chat, reply_markup: { remove_keyboard: true },
@@ -79,7 +79,7 @@ export async function handleBalePublic(p, req, env, body, dev, json, err, limite
       return json({ ok: true });
     }
     if (text === '/stop' || text === 'لغو') {
-      await env.DB.prepare('UPDATE bale_users SET active = 0 WHERE chat_id = ?').bind(chat).run();
+      await env.DB.prepare('UPDATE bale_users SET active = 0, cancelled = ? WHERE chat_id = ?').bind(Date.now(), chat).run();
       await bale(env, 'sendMessage', { chat_id: chat, text: 'اشتراک شما لغو شد و دیگر پیامی نمی‌گیرید. برای عضویت دوباره از برنامه همیار کاروان اقدام کنید.', reply_markup: { remove_keyboard: true } });
       return json({ ok: true });
     }
@@ -94,7 +94,7 @@ export async function handleBalePublic(p, req, env, body, dev, json, err, limite
           env.DB.prepare('DELETE FROM bale_links WHERE code = ?').bind(code.toLowerCase()),
           env.DB.prepare('INSERT OR REPLACE INTO bale_pending (chat_id, dev, t) VALUES (?, ?, ?)').bind(chat, dev2, Date.now()),
           /* اگر قبلاً شماره داده، فقط گوشی تازه را وصل کن */
-          env.DB.prepare('UPDATE bale_users SET dev = ?, active = 1 WHERE chat_id = ?').bind(dev2, chat)
+          env.DB.prepare('UPDATE bale_users SET dev = ?, active = 1, cancelled = NULL WHERE chat_id = ?').bind(dev2, chat)
         ]);
         const ex = await env.DB.prepare('SELECT phone FROM bale_users WHERE chat_id = ?').bind(chat).first();
         if (ex && ex.phone) {
@@ -113,12 +113,15 @@ export async function handleBalePublic(p, req, env, body, dev, json, err, limite
 /* ── پنل: آمار مشترکان، فهرست (فقط مدیر اصلی) و ارسال پیام ── */
 export async function handleBaleAdmin(p, req, env, body, json, err, owner) {
   if (p === '/admin/bale' && req.method === 'GET') {
+    /* ستون cancelled را در صورت نبود اضافه کن (مهاجرت خودکار) */
+    try { await env.DB.prepare('SELECT cancelled FROM bale_users LIMIT 1').first(); }
+    catch { await env.DB.exec('ALTER TABLE bale_users ADD COLUMN cancelled INTEGER'); }
     const [t, c] = await env.DB.batch([
       env.DB.prepare('SELECT COUNT(*) total, SUM(active) active FROM bale_users'),
       env.DB.prepare("SELECT COALESCE(d.city, '') k, COUNT(*) n FROM bale_users b LEFT JOIN devices d ON d.dev = b.dev WHERE b.active = 1 GROUP BY k ORDER BY n DESC")
     ]);
     const out = { ...t.results[0], city: c.results, ready: !!env.BALE_TOKEN };
-    if (owner) out.list = (await env.DB.prepare("SELECT b.name, b.phone, b.created, b.active, COALESCE(d.city, '') city FROM bale_users b LEFT JOIN devices d ON d.dev = b.dev ORDER BY b.created DESC LIMIT 5000").all()).results;
+    if (owner) out.list = (await env.DB.prepare("SELECT b.name, b.phone, b.created, b.active, b.cancelled, COALESCE(d.city, '') city FROM bale_users b LEFT JOIN devices d ON d.dev = b.dev ORDER BY b.created DESC LIMIT 5000").all()).results;
     return json(out);
   }
   if (p === '/admin/bale/send' && req.method === 'POST') {
@@ -132,7 +135,7 @@ export async function handleBaleAdmin(p, req, env, body, json, err, owner) {
     for (const r of results) {
       const res = await bale(env, 'sendMessage', { chat_id: r.chat_id, text });
       if (res.ok) sent++;
-      else { failed++; if (res.error_code === 403) await env.DB.prepare('UPDATE bale_users SET active = 0 WHERE chat_id = ?').bind(r.chat_id).run(); }
+      else { failed++; if (res.error_code === 403) await env.DB.prepare('UPDATE bale_users SET active = 0, cancelled = ? WHERE chat_id = ?').bind(Date.now(), r.chat_id).run(); }
     }
     return json({ sent, failed, next: results.length === SEND_BATCH ? results[results.length - 1].chat_id : null });
   }

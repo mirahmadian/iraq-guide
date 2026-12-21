@@ -39,7 +39,7 @@ function renderBale() {
 function baleRenderList(list) {
   const cityName = id => { const c = (CARAVAN_DATA.cities || []).find(x => x.id === id); return c ? c.name : id ? id : 'بدون شهر'; };
   return list.map(u => `<div style="display:flex;gap:8px;justify-content:space-between;padding:4px 0;border-bottom:1px solid #eee;${u.active ? '' : 'opacity:.5'}">
-    <span>${escH(u.name || '—')}</span><span dir="ltr">${escH(u.phone || '')}</span><span>${escH(u.city ? cityName(u.city) : '')}</span></div>`).join('');
+    <span>${escH(u.name || '—')}</span><span dir="ltr">${escH(u.phone || '')}</span><span>${escH(u.city ? cityName(u.city) : '')}</span>${u.active ? '' : `<span style="color:var(--red)">لغو: ${u.cancelled ? new Date(u.cancelled).toLocaleDateString('fa-IR') : '؟'}</span>`}</div>`).join('');
 }
 function baleMatches(u) {
   let q = baleQ.trim().toLowerCase();
@@ -74,7 +74,7 @@ async function baleSend() {
   baleBusy = false; document.getElementById('baleBtn').disabled = false;
 }
 function baleCsv() {
-  const rows = [['نام در بله', 'شماره', 'شهر', 'تاریخ عضویت', 'وضعیت']].concat(baleData.list.map(u => [u.name || '', u.phone || '', u.city || '', new Date(u.created).toLocaleDateString('fa-IR'), u.active ? 'عضو' : 'لغو کرده']));
+  const rows = [['نام در بله', 'شماره', 'شهر', 'تاریخ عضویت', 'وضعیت', 'تاریخ لغو']].concat(baleData.list.map(u => [u.name || '', u.phone || '', u.city || '', new Date(u.created).toLocaleDateString('fa-IR'), u.active ? 'عضو' : 'لغو کرده', u.active ? '' : (u.cancelled ? new Date(u.cancelled).toLocaleDateString('fa-IR') : '')]));
   const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = 'hamyar-bale.csv'; document.body.appendChild(a); a.click(); a.remove();
