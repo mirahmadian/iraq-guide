@@ -2,7 +2,7 @@
    BALE — مشترکان بازوی بله @HamyarKaravan_Bot و ارسال پیام به آن‌ها (سرور: worker/bale.js)
    زائر با رضایت خودش شماره‌اش را در بله می‌فرستد؛ فهرست شماره‌ها فقط برای مدیر اصلی نمایش داده می‌شود.
 ══════════════════════════════════════════ */
-let baleData = null, baleErr = '', baleBusy = false, baleShowList = false;
+let baleData = null, baleErr = '', baleBusy = false, baleShowList = false, baleQ = '';
 
 function baleLoad() {
   if (!ghToken && !STAFF) return;
@@ -30,9 +30,29 @@ function renderBale() {
       <div id="baleProg" class="empty-msg" style="padding:6px 0"></div></div>
     ${d.list ? `<div class="field"><button class="add-row-btn" style="margin:0" onclick="baleShowList=!baleShowList;renderBale()">${baleShowList ? '▴ بستن فهرست شماره‌ها' : '▾ فهرست شماره‌ها (فقط برای شما)'}</button>
       ${baleShowList ? `<button class="xl-btn" style="margin:6px 0 0" onclick="baleCsv()">${XL_ICON} دانلود فهرست (اکسل/CSV)</button>
-      <div style="max-height:320px;overflow:auto;margin-top:6px;font-size:13px">${d.list.map(u => `<div style="display:flex;gap:8px;justify-content:space-between;padding:4px 0;border-bottom:1px solid #eee;${u.active ? '' : 'opacity:.5'}">
-        <span>${escH(u.name || '—')}</span><span dir="ltr">${escH(u.phone || '')}</span><span>${escH(u.city ? cityName(u.city) : '')}</span></div>`).join('')}</div>` : ''}</div>` : ''}
+      <input id="baleSearch" dir="rtl" class="input-full" style="margin:8px 0 0;background:#fff;color:#1a1a1a;border:1px solid #cfd8d3;border-radius:10px;padding:10px;font-family:inherit"
+        placeholder="🔍 جستجو بر اساس نام یا شماره تلفن…" value="${escH(baleQ)}" oninput="baleQ=this.value;baleFilterList()">
+      <div id="baleCount" class="empty-msg" style="padding:4px 0"></div>
+      <div style="max-height:320px;overflow:auto;margin-top:6px;font-size:13px" id="baleList">${baleRenderList(baleData.list)}</div>` : ''}</div>` : ''}
     <div class="empty-msg" style="padding:0">زائران از «بیشتر ← اطلاعیه‌ها در بله» در برنامه عضو می‌شوند. هر کس با نوشتن «لغو» در بازو، اشتراکش را لغو می‌کند.</div>`;
+}
+function baleRenderList(list) {
+  const cityName = id => { const c = (CARAVAN_DATA.cities || []).find(x => x.id === id); return c ? c.name : id ? id : 'بدون شهر'; };
+  return list.map(u => `<div style="display:flex;gap:8px;justify-content:space-between;padding:4px 0;border-bottom:1px solid #eee;${u.active ? '' : 'opacity:.5'}">
+    <span>${escH(u.name || '—')}</span><span dir="ltr">${escH(u.phone || '')}</span><span>${escH(u.city ? cityName(u.city) : '')}</span></div>`).join('');
+}
+function baleMatches(u) {
+  let q = baleQ.trim().toLowerCase();
+  if (!q) return true;
+  q = q.replace(/[۰-۹]/g, ch => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(ch))); // ارقام فارسی → انگلیسی
+  return [u.name, u.phone, u.city].some(v => (v || '').toString().toLowerCase().includes(q));
+}
+function baleFilterList() {
+  const el = document.getElementById('baleList'), cnt = document.getElementById('baleCount');
+  if (!el || !baleData || !baleData.list) return;
+  const rows = baleData.list.filter(baleMatches);
+  el.innerHTML = baleRenderList(rows);
+  cnt.textContent = baleQ.trim() ? `${rows.length.toLocaleString('fa')} نفر از ${baleData.list.length.toLocaleString('fa')} نفر پیدا شد` : '';
 }
 async function baleSend() {
   const text = document.getElementById('baleText').value.trim(), city = document.getElementById('baleCity').value;
