@@ -327,7 +327,7 @@ export default {
       return err('یافت نشد', 404);
     } catch (e) {
       ctx.waitUntil(logError(env.DB, 'hamyar-reviews', req, e));
-      return err('خطای سرور: ' + (e && e.message || e), 500);
+      return err('خطای سرور. کمی بعد دوباره امتحان کنید.', 500);
     }
   }
 };

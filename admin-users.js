@@ -397,7 +397,7 @@ function ownerCardHTML() {
     <div style="font-size:13px;line-height:1.9;color:#555">با «رمز مدیریت» وارد می‌شود (بدون کد ملی). این حساب فقط دست خودتان باشد؛ برای دیگران «همکار» بسازید.</div>
     ${!ownerPwOpen ? `<button class="add-row-btn" style="margin:0" onclick="ownerPwOpen=true;renderUsers()">🔐 تغییر رمز مدیریت</button>` : `
     <div class="field" style="margin:0"><input type="password" class="input-full" id="opOld" autocomplete="current-password" placeholder="رمز مدیریت فعلی"></div>
-    <div class="field" style="margin:0"><input type="password" class="input-full" id="opNew" autocomplete="new-password" placeholder="رمز مدیریت تازه (حداقل ۱۰ حرف)"></div>
+    <div class="field" style="margin:0"><input type="password" class="input-full" id="opNew" autocomplete="new-password" placeholder="رمز مدیریت تازه (حداقل ۱۶ حرف)"></div>
     <div class="field" style="margin:0"><input type="password" class="input-full" id="opNew2" autocomplete="new-password" placeholder="تکرار رمز تازه"></div>
     <div class="lock-err" id="opErr"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -412,7 +412,7 @@ function ownerCardHTML() {
 async function ownerChangePass() {
   const v = id => document.getElementById(id).value, err = document.getElementById('opErr'), btn = document.getElementById('opBtn');
   err.textContent = '';
-  if (v('opNew').length < 10) { err.textContent = 'رمز تازه حداقل ۱۰ حرف باشد.'; return; }
+  if (v('opNew').length < 16) { err.textContent = 'رمز تازه حداقل ۱۶ حرف باشد.'; return; }
   if (v('opNew') !== v('opNew2')) { err.textContent = 'رمز تازه و تکرارش یکی نیستند.'; return; }
   btn.disabled = true; btn.textContent = '... در حال ذخیره';
   try {
