@@ -1,2 +1,2 @@
 /* این فایل خودکار ساخته می‌شود (.github/workflows/version.yml) — دستی تغییر ندهید */
-window.APP_VERSION = {"version": "2.150", "date": "1405/10/08", "time": "06:54"};
+window.APP_VERSION = {"version": "2.151", "date": "1405/10/08", "time": "06:55"};
