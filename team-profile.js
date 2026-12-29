@@ -20,7 +20,7 @@ const filled = v => Array.isArray(v) ? v.length > 0 : !!String(v ?? '').trim();
 const percent = d => Math.round(REQUIRED.filter(f => filled(d[f[0]])).length * 100 / REQUIRED.length);
 const STATUS = { new: '⚪ شروع نشده', draft: '✏️ در حال تکمیل', submitted: '⏳ در انتظار تأیید', returned: '↩️ برگشت داده شده', approved: '✅ تأیید شده' };
 
-let box, D, H, timer, sending = null;
+let box, D, H, timer, sending = null, direct = false;
 /* تغییرهای ارسال‌نشده روی گوشی می‌مانند تا با قطع اینترنت از بین نرود */
 const pKey = () => `hp:${D.me}:${H.region_id}:${H.hotel}`;
 const pending = () => { try { return JSON.parse(localStorage.getItem(pKey())) || {}; } catch (e) { return {}; } };
@@ -75,11 +75,12 @@ function detail() {
 }
 
 async function load() { D = await api('/api/profile/list', { fresh: true }); list(); }
-function close() { box.remove(); box = null; }
+function close() { if (box) box.remove(); box = null; H = null; }
+function showDetail(h) { H = h; mem = pending(); Object.assign(H.data, mem); detail(); box.scrollTop = 0; if (Object.keys(mem).length) flush(); }
 
 async function onClick(e) {
   const row = e.target.closest('.hp-row');
-  if (row) { H = D.items[+row.dataset.i]; mem = pending(); Object.assign(H.data, mem); detail(); box.scrollTop = 0; if (Object.keys(mem).length) flush(); return; }
+  if (row) return showDetail(D.items[+row.dataset.i]);
   const chip = e.target.closest('.hp-chips button');
   if (chip) {
     const g = chip.parentElement, was = chip.classList.contains('on');
@@ -97,7 +98,7 @@ async function onClick(e) {
     if (!saved && act !== 'back' && act !== 'close') return;
     clearTimeout(timer);
     if (act === 'close') return close();
-    if (act === 'back') return await load();
+    if (act === 'back') return direct ? close() : await load();
     const id = { region_id: H.region_id, hotel: H.hotel };
     if (act === 'submit') {
       if (!D.hasApprover) return toast('هنوز تأییدکننده تعیین نشده است.', true);
@@ -108,22 +109,56 @@ async function onClick(e) {
       if (act === 'return' && !note) return;
       await api('/api/profile/review', { body: { ...id, ok: act === 'ok', note, updated: H.updated } }); toast('ثبت شد.');
     }
+    if (direct) return close();
     await load();
   } catch (err) { toast(err.message, true); }
 }
 
-async function open() {
-  if (box) return;
+function mount() {
+  close();
   box = document.createElement('div'); box.id = 'hp'; box.innerHTML = '<div class="hp-card">در حال بارگذاری…</div>';
   document.body.appendChild(box);
-  box.addEventListener('click', onClick);
   box.addEventListener('input', e => { const k = e.target.dataset.k; if (k && e.target.tagName === 'INPUT') change(k, e.target.value); });
-  try { await load(); } catch (e) { toast(e.message, true); close(); }
 }
+/* فهرست همه‌ی شناسنامه‌ها، یا اگر نام هتل داده شود مستقیم فرم همان هتل */
+async function open(hotel, rid) {
+  mount(); direct = !!hotel; box.addEventListener('click', onClick);
+  try {
+    if (!hotel) return await load();
+    D = await api('/api/profile/list', { fresh: true });
+    const L = D.items.filter(x => x.hotel === hotel), h = L.find(x => x.region_id === rid) || L[0];
+    if (!h) throw new Error('شناسنامه‌ی این هتل پیدا نشد.');
+    showDetail(h);
+  } catch (e) { toast(e.message, true); close(); }
+}
+window.openProfile = () => open();
+/* دکمه‌ی «🏨 اطلاعات هتل» مدیر ثابت: دو انتخاب */
+window.openHotelMenu = (hotel, rid, back) => {
+  mount();
+  box.innerHTML = `<div class="hp-head"><b>🏨 ${esc(hotel)}</b><button type="button" class="btn small" data-m="x">بازگشت</button></div>
+    <button type="button" class="hp-row" data-m="app"><b>📸 اطلاعات برای زائران</b><span>عکس، آدرس، تلفن و موقعیت که در اپ دیده می‌شود</span></button>
+    <button type="button" class="hp-row" data-m="profile"><b>📋 شناسنامه هتل</b><span>فرم داخلی سازمان؛ زائران آن را نمی‌بینند</span></button>`;
+  box.addEventListener('click', e => {
+    const c = e.target.closest('[data-m]')?.dataset.m;
+    if (!c) return;
+    if (c === 'profile') return void open(hotel, rid);
+    close();
+    if (c === 'app') openHotelInfo(hotel, back);
+  });
+};
+/* تأییدکننده‌ای که مدیر ثابت است منوی «اطلاعات هتل‌ها» ندارد؛ دکمه‌اش در صفحه‌ی خودش می‌آید */
+window.profileApproverButton = async el => {
+  try {
+    const d = await api('/api/profile/list', { quiet: true });
+    if (!d.isApprover || !el.isConnected || el.querySelector('#hp-review')) return;
+    const n = d.items.filter(x => x.status === 'submitted').length;
+    el.insertAdjacentHTML('afterbegin', `<button type="button" class="btn" id="hp-review">📋 تأیید شناسنامه‌ها (${fa(n)} در انتظار)</button>`);
+    el.querySelector('#hp-review').addEventListener('click', () => open());
+  } catch (e) {}
+};
 
 const style = document.createElement('style');
-style.textContent = `#hp-open{position:fixed;left:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:40;border:0;border-radius:24px;padding:11px 16px;background:#0E5A44;color:#fff;font:inherit;font-weight:700;box-shadow:0 3px 10px #0005}
-#hp{position:fixed;inset:0;z-index:50;overflow:auto;background:#FAF6EE;color:#2A2116;padding:12px 12px 90px}#hp>*{max-width:640px;margin:0 auto 10px}
+style.textContent = `#hp{position:fixed;inset:0;z-index:50;overflow:auto;background:#FAF6EE;color:#2A2116;padding:12px 12px 90px}#hp>*{max-width:640px;margin:0 auto 10px}
 .hp-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.hp-card{display:block;background:#fff;border:1px solid #e4dccb;border-radius:12px;padding:12px}
 .hp-row{display:block;width:100%;text-align:right;background:#fff;border:1px solid #e4dccb;border-radius:12px;padding:12px;font:inherit;color:inherit}.hp-row span{display:block;font-size:.85em;opacity:.8}.hp-row[hidden]{display:none}
 .hp-card summary{font-weight:700;padding:4px 0}.hp-f{display:block;margin-top:14px}.hp-f>span{display:block;margin-bottom:5px}
@@ -132,9 +167,4 @@ style.textContent = `#hp-open{position:fixed;left:12px;bottom:calc(76px + env(sa
 .hp-actions{display:flex;flex-wrap:wrap;gap:8px}.hp-note{color:#a4341f}
 @media print{body>*:not(#hp){display:none!important}#hp{position:static;overflow:visible;background:#fff}#hp .btn,#hp-state{display:none}.hp-chips button:not(.on){display:none}.hp-chips button.on{color:#000;background:#fff}}`;
 document.head.appendChild(style);
-const fab = document.createElement('button');
-fab.id = 'hp-open'; fab.type = 'button'; fab.textContent = '📋 شناسنامه هتل'; fab.hidden = true;
-fab.addEventListener('click', open);
-document.body.appendChild(fab);
-setInterval(() => { fab.hidden = !HR.token; if (!HR.token && box) close(); }, 1000);
 })();
