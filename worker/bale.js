@@ -29,6 +29,24 @@ function normPhone(p) {
 }
 const ASK_KB = { keyboard: [[{ text: '📱 ارسال شماره من', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
 
+async function ensureBaleCancelledColumn(env) {
+  try {
+    await env.DB.prepare('SELECT cancelled FROM bale_users LIMIT 1').first();
+    return;
+  } catch (e) {
+    if (!String(e && e.message || e).includes('no such column: cancelled')) throw e;
+  }
+  try {
+    await env.DB.prepare('ALTER TABLE bale_users ADD COLUMN cancelled INTEGER').run();
+  } catch (e) {
+    try {
+      await env.DB.prepare('SELECT cancelled FROM bale_users LIMIT 1').first();
+    } catch {
+      throw e;
+    }
+  }
+}
+
 export async function handleBalePublic(p, req, env, body, dev, json, err, limited, ip, sha) {
   if (!env.BALE_TOKEN) return err('بازوی بله هنوز راه‌اندازی نشده است.', 503);
 
@@ -54,6 +72,7 @@ export async function handleBalePublic(p, req, env, body, dev, json, err, limite
     if (body.callback_query) { if (!(await lostBaleCallback(env, body.callback_query, bale, ownerNotify))) await coBaleCallback(env, body.callback_query, bale); return json({ ok: true }); }
     const m = body.message;
     if (!m || !m.chat) return json({ ok: true });
+    await ensureBaleCancelledColumn(env);
     const chat = m.chat.id, from = m.from || {}, text = String(m.text || '').trim();
     const name = [from.first_name, from.last_name].filter(Boolean).join(' ').slice(0, 60);
     if (text && await guardBaleHook(env, chat, text)) return json({ ok: true });
@@ -113,9 +132,7 @@ export async function handleBalePublic(p, req, env, body, dev, json, err, limite
 /* ── پنل: آمار مشترکان، فهرست (فقط مدیر اصلی) و ارسال پیام ── */
 export async function handleBaleAdmin(p, req, env, body, json, err, owner) {
   if (p === '/admin/bale' && req.method === 'GET') {
-    /* ستون cancelled را در صورت نبود اضافه کن (مهاجرت خودکار) */
-    try { await env.DB.prepare('SELECT cancelled FROM bale_users LIMIT 1').first(); }
-    catch { await env.DB.exec('ALTER TABLE bale_users ADD COLUMN cancelled INTEGER'); }
+    await ensureBaleCancelledColumn(env);
     const [t, c] = await env.DB.batch([
       env.DB.prepare('SELECT COUNT(*) total, SUM(active) active FROM bale_users'),
       env.DB.prepare("SELECT COALESCE(d.city, '') k, COUNT(*) n FROM bale_users b LEFT JOIN devices d ON d.dev = b.dev WHERE b.active = 1 GROUP BY k ORDER BY n DESC")
@@ -125,6 +142,7 @@ export async function handleBaleAdmin(p, req, env, body, json, err, owner) {
     return json(out);
   }
   if (p === '/admin/bale/send' && req.method === 'POST') {
+    await ensureBaleCancelledColumn(env);
     if (!env.BALE_TOKEN) return err('بازوی بله هنوز راه‌اندازی نشده است.', 503);
     const text = String(body.text || '').trim().slice(0, 3500), city = String(body.city || ''), after = +body.after || 0;
     if (!text) return err('متن پیام خالی است.');
