@@ -382,7 +382,7 @@
         <li>پایین صفحه <b>Generate token</b> را بزنید و متن توکن را (که با github_pat_ شروع می‌شود) اینجا بچسبانید.</li>
       </ol>
       <div class="field"><div class="field-label">توکن گیتهاب</div><input type="password" id="setupToken" dir="ltr" placeholder="github_pat_..."></div>
-      <div class="field"><div class="field-label">یک رمز برای خودتان انتخاب کنید (حداقل ۸ حرف؛ این را به خاطر بسپارید)</div><input type="password" id="setupPass" placeholder="رمز مدیریت"></div>
+      <div class="field"><div class="field-label">یک رمز برای خودتان انتخاب کنید (حداقل ۱۶ حرف؛ این را به خاطر بسپارید)</div><input type="password" id="setupPass" placeholder="رمز مدیریت"></div>
       <p>توکن با این رمز رمزنگاری و در مخزن ذخیره می‌شود. بعداً در هر مرورگر یا گوشی فقط با همین رمز وارد می‌شوید و دیگر نیازی به توکن نیست.</p>
       <div class="lock-err" id="setupErr"></div>
       <button class="save-btn" style="width:100%" onclick="doSetup()">ذخیره و ورود</button>
@@ -1883,7 +1883,7 @@ async function doSetup() {
   const token = document.getElementById('setupToken').value.trim();
   const pass = document.getElementById('setupPass').value;
   if (!token) { err.textContent = 'توکن را وارد کنید.'; return; }
-  if (pass.length < 8) { err.textContent = 'رمز حداقل ۸ حرف باشد.'; return; }
+  if (pass.length < 16) { err.textContent = 'رمز حداقل ۱۶ حرف باشد.'; return; }
   try {
     await verifyToken(token);
     await putFile(KEY_FILE, await encryptToken(token, pass), 'Update admin key', token);

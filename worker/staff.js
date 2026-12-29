@@ -130,6 +130,8 @@ export async function handleStaff(p, req, env, body, json, err, limited, ip) {
     const user = String(body.user || '').trim().toLowerCase(), key = String(body.key || '');
     if (!nidValid(user)) return err('کد ملی یا رمز اشتباه است.', 401);
     if (await limited(env, 'login:' + await sha(env.SALT + ip), 20, 900)) return err('تعداد تلاش‌ها زیاد است. ۱۵ دقیقه دیگر دوباره امتحان کنید.', 429);
+    /* سقف تلاش برای هر حساب، حتی از چند IP */
+    if (await limited(env, 'login-u:' + await sha(env.SALT + user), 30, 3600)) return err('تعداد تلاش‌ها زیاد است. یک ساعت دیگر دوباره امتحان کنید.', 429);
     const u = await env.DB.prepare('SELECT * FROM staff WHERE user = ?').bind(user).first();
     if (!u || !/^[0-9a-f]{64}$/.test(key) || await sha(u.salt + key) !== u.hash) return err('کد ملی یا رمز اشتباه است.', 401);
     if (!u.active) return err('دسترسی این کاربر غیرفعال شده است.', 403);

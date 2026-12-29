@@ -8,6 +8,7 @@
 ══════════════════════════════════════════ */
 import { scrypt } from './scrypt.js';
 import { logError } from '../errlog.js';
+import { profileApi } from './profile.js';
 
 const RP_ID = 'mirahmadian.github.io', ORIGIN = 'https://' + RP_ID;
 const SESSION_DAYS = 30, KEEP_DAYS = 7;
@@ -809,6 +810,7 @@ async function api(req, url, u) {
     return { ok: true };
   }
   if (u.must_change) fail(403, 'ابتدا رمز موقت را عوض کنید.');
+  if (p.startsWith('/api/profile/')) return profileApi({ u, p, m, url, body, all, one, run, fail, full: isFull });
   if (p === '/api/passkey/reg-options' && m === 'POST') return registerOptions(u);
   if (p === '/api/passkey/register' && m === 'POST') { const b = await body(); try { await registerVerify(u, b); } catch (e) { fail(400, e.message); } return { ok: true }; }
   if ((mm = p.match(/^\/api\/passkeys\/([A-Za-z0-9_-]+)$/)) && m === 'DELETE') { await run('DELETE FROM passkeys WHERE id = ? AND user_id = ?', mm[1], u.id); return { ok: true }; }

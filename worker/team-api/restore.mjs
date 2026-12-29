@@ -20,5 +20,9 @@ for (const t of ORDER) for (const r of d.tables[t] || []) {
   const k = Object.keys(r);
   out.push(`INSERT INTO ${t} (${k.join(', ')}) VALUES (${k.map(c => lit(r[c])).join(', ')});`);
 }
+for (const t of ['hotel_profile', 'profile_cfg']) if (d.tables[t]) {
+  out.push(`DELETE FROM ${t};`);
+  for (const r of d.tables[t]) out.push(`INSERT INTO ${t} (${Object.keys(r).join(', ')}) VALUES (${Object.values(r).map(lit).join(', ')});`);
+}
 console.log(out.join('\n'));
 console.error(`backup ${d.ts}: ${ORDER.map(t => `${t} ${(d.tables[t] || []).length}`).join(', ')}`);

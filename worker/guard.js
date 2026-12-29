@@ -158,9 +158,12 @@ async function teamBackup(env, force) {
   if (!env.HDB) return { mode: 'team', error: 'HDB not bound' };
   const now = Date.now(), day = new Date(now + 3.5 * H).toISOString().slice(0, 10), last = await cfgJson(env, 'bk:team', {});
   if (!force && last.day === day) return { mode: 'team', skip: true };
-  const res = await env.HDB.batch(TEAM_TABLES.map(t => env.HDB.prepare('SELECT * FROM ' + t)));
+  /* جدول‌های شناسنامه هتل بعد از اولین استفاده ساخته می‌شوند */
+  const extra = (await env.HDB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('hotel_profile', 'profile_cfg')").all()).results.map(r => r.name);
+  const tables = TEAM_TABLES.concat(extra);
+  const res = await env.HDB.batch(tables.map(t => env.HDB.prepare('SELECT * FROM ' + t)));
   const ts = new Date(now).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-  const body = JSON.stringify({ kind: 'hamyar-hotels', ts, tables: Object.fromEntries(TEAM_TABLES.map((t, i) => [t, res[i].results])) });
+  const body = JSON.stringify({ kind: 'hamyar-hotels', ts, tables: Object.fromEntries(tables.map((t, i) => [t, res[i].results])) });
   const gz = new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
   const sha = hex(await crypto.subtle.digest('SHA-256', gz)), name = 'team/' + ts, P = 512 * 1024, n = Math.ceil(gz.length / P);
   await env.BKDB.batch([...Array(n).keys()].map(i => env.BKDB.prepare('INSERT OR REPLACE INTO chunks (name, i, data) VALUES (?, ?, ?)').bind(name, i, gz.subarray(i * P, (i + 1) * P)))
