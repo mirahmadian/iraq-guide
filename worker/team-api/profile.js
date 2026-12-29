@@ -22,16 +22,24 @@ export async function profileApi({ u, p, m, url, body, all, one, run, fail, full
   if (p === '/api/profile/list' && m === 'GET') {
     const own = await mine(), ownKeys = new Set(own.map(key));
     const saved = await all('SELECT * FROM hotel_profile');
-    const map = new Map(own.map(h => [key(h), { region_id: h.region_id, hotel: h.hotel, data: '{}', status: 'new' }]));
-    for (const s of saved) {
-      const k = key(s);
-      if (ownKeys.has(k) || u.role === 'super' || (u.role === 'region' && s.region_id === u.region_id) || (isApprover && s.status !== 'draft')) map.set(k, s);
-    }
     const regions = await all('SELECT id, name, city FROM regions');
-    const items = [...map.values()].map(h => {
-      const r = regions.find(x => x.id === h.region_id) || {};
-      return { ...h, data: JSON.parse(h.data), region: r.name || '', city: r.city || '', canEdit: ownKeys.has(key(h)) || u.role === 'super' || (u.role === 'region' && h.region_id === u.region_id) };
-    });
+    const reg = id => regions.find(x => x.id === id) || {};
+    const gKey = x => (reg(x.region_id).city || '') + '|' + x.hotel;
+    /* یک هتل = یک شناسنامه، حتی اگر در برنامه‌ی چند منطقه آمده باشد (بر اساس شهر و نام هتل) */
+    const groups = new Map();
+    const group = x => { const k = gKey(x); if (!groups.has(k)) groups.set(k, { own: [], saved: [] }); return groups.get(k); };
+    for (const h of own) group(h).own.push(h);
+    for (const x of saved.sort((a, b) => b.updated - a.updated)) group(x).saved.push(x);
+    const items = [];
+    for (const g of groups.values()) {
+      const s = g.saved[0], h = g.own[0] || s;
+      const myRegion = u.role === 'region' && g.saved.some(x => x.region_id === u.region_id);
+      if (!g.own.length && u.role !== 'super' && !myRegion && !(isApprover && s.status !== 'draft')) continue;
+      const ids = [...new Set([...g.own, ...g.saved].map(x => x.region_id))];
+      items.push({ ...(s || { status: 'new', data: '{}' }), region_id: h.region_id, hotel: h.hotel,
+        data: JSON.parse(s ? s.data : '{}'), region: ids.map(i => reg(i).name || '').join('، '), city: reg(h.region_id).city || '',
+        canEdit: !!g.own.length || u.role === 'super' || myRegion });
+    }
     const canSetApprover = full(u);
     return {
       me: u.id, items, isApprover, hasApprover: !!approver, canSetApprover, approver,
@@ -51,7 +59,9 @@ export async function profileApi({ u, p, m, url, body, all, one, run, fail, full
   }
 
   const R = +b.region_id, hotel = String(b.hotel || '').slice(0, 200);
-  const row = await one('SELECT * FROM hotel_profile WHERE region_id = ? AND hotel = ?', R, hotel);
+  /* شناسنامه‌ی همین هتل، از هر منطقه‌ای که ثبت شده باشد */
+  const row = await one('SELECT p.* FROM hotel_profile p JOIN regions r ON r.id = p.region_id WHERE p.hotel = ? AND r.city = (SELECT city FROM regions WHERE id = ?) ORDER BY p.updated DESC LIMIT 1', hotel, R);
+  const T = row ? row.region_id : R;
 
   if (p === '/api/profile/review') {
     if (!isApprover) fail(403, 'تأیید نهایی فقط با کاربر تأییدکننده است.');
@@ -60,7 +70,7 @@ export async function profileApi({ u, p, m, url, body, all, one, run, fail, full
     const note = String(b.note || '').trim().slice(0, 500);
     if (!b.ok && !note) fail(400, 'دلیل برگشت را بنویسید.');
     await run('UPDATE hotel_profile SET status = ?, note = ?, ok_name = ?, ok_t = ?, updated = ? WHERE region_id = ? AND hotel = ?',
-      b.ok ? 'approved' : 'returned', b.ok ? null : note, b.ok ? u.name : null, b.ok ? Date.now() : null, Date.now(), R, hotel);
+      b.ok ? 'approved' : 'returned', b.ok ? null : note, b.ok ? u.name : null, b.ok ? Date.now() : null, Date.now(), T, hotel);
     return { ok: true };
   }
 
@@ -71,17 +81,17 @@ export async function profileApi({ u, p, m, url, body, all, one, run, fail, full
     const changes = Object.entries(b.changes || {});
     if (!changes.length || changes.length > 100) fail(400, 'درخواست نامعتبر');
     for (const [k, v] of changes) if (!/^[a-z0-9_]{1,30}$/.test(k) || JSON.stringify(v ?? '').length > 2000) fail(400, 'مقدار نامعتبر یا خیلی بلند است.');
-    await run('INSERT OR IGNORE INTO hotel_profile (region_id, hotel, updated) VALUES (?, ?, ?)', R, hotel, Date.now());
+    await run('INSERT OR IGNORE INTO hotel_profile (region_id, hotel, updated) VALUES (?, ?, ?)', T, hotel, Date.now());
     for (const [k, v] of changes)
       await run(`UPDATE hotel_profile SET data = json_set(data, '$.${k}', json(?)), status = 'draft', ok_name = NULL, ok_t = NULL, by_name = ?, updated = ? WHERE region_id = ? AND hotel = ?`,
-        JSON.stringify(v ?? ''), u.name, Date.now(), R, hotel);
+        JSON.stringify(v ?? ''), u.name, Date.now(), T, hotel);
     return { ok: true };
   }
 
   if (p === '/api/profile/submit') {
     if (!row) fail(400, 'هنوز چیزی ثبت نشده است.');
     if (row.status === 'approved') fail(400, 'این شناسنامه تأیید شده است.');
-    await run("UPDATE hotel_profile SET status = 'submitted', note = NULL, updated = ? WHERE region_id = ? AND hotel = ?", Date.now(), R, hotel);
+    await run("UPDATE hotel_profile SET status = 'submitted', note = NULL, updated = ? WHERE region_id = ? AND hotel = ?", Date.now(), T, hotel);
     return { ok: true };
   }
   fail(404, 'پیدا نشد');
