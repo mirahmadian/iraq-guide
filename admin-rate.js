@@ -67,7 +67,7 @@ async function renderReporter() {
         ۵. <b>Generate token</b> را بزنید و کلید (با github_pat_ شروع می‌شود) را اینجا بچسبانید.</div></div>
       <div class="field"><div class="field-label">کلید محدود (توکن)</div>
         <input type="password" class="input-full" dir="ltr" id="rep-token" placeholder="github_pat_..." autocomplete="off"></div>
-      <div class="field"><div class="field-label">رمز برای ثبت‌کننده (حداقل ۸ حرف — این را به او بدهید)</div>
+      <div class="field"><div class="field-label">رمز برای ثبت‌کننده (حداقل ۱۶ حرف — این را به او بدهید)</div>
         <input type="text" class="input-full" dir="ltr" id="rep-pass" autocomplete="off"></div>
       <div style="padding:0 16px 12px"><button class="add-row-btn" onclick="reporterCreate(this)">🔐 ساخت دسترسی ثبت نرخ</button></div>
     </div>`;
@@ -76,7 +76,7 @@ async function reporterCreate(btn) {
   const tok = document.getElementById('rep-token').value.trim(), pass = document.getElementById('rep-pass').value;
   if (!ghToken) return showToast('اول وارد پنل مدیریت شوید');
   if (!tok) return showToast('کلید را بچسبانید');
-  if (pass.length < 8) return showToast('رمز باید حداقل ۸ حرف باشد');
+  if (pass.length < 16) return showToast('رمز باید حداقل ۱۶ حرف باشد');
   btn.disabled = true; btn.textContent = '... در حال بررسی کلید';
   try {
     const w = await gh('/actions/workflows/rate-market.yml', tok);
