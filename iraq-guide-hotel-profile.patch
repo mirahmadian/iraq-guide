@@ -1,0 +1,304 @@
+diff --git a/team-profile.js b/team-profile.js
+new file mode 100644
+index 0000000..eb9b470
+--- /dev/null
++++ b/team-profile.js
+@@ -0,0 +1,140 @@
++'use strict';
++/* 📋 شناسنامه هتل (سرور: worker/team-api/profile.js) */
++(() => {
++const YN = ['دارد', 'ندارد'], Q = ['عالی', 'خوب', 'متوسط', 'ضعیف'];
++/* [کلید، عنوان، نوع: t متن | n عدد | فهرست = یک انتخاب | {m: فهرست} = چند انتخاب] */
++const SECTIONS = [
++  ['موجر و مجری', [['owner', 'موجر / مستثمر', 't'], ['owner_mobile', 'تلفن همراه موجر', 't'], ['owner_phone', 'تلفن ثابت', 't'], ['capacity', 'تصنیف / تصریح (نفر)', 'n'], ['rooms', 'تعداد اتاق', 'n'], ['address_ar', 'آدرس عربی', 't'], ['company', 'شرکت مجری اجاره‌کننده', 't'], ['company_phone', 'تلفن شرکت', 't'], ['dorchin', 'تهیه‌کننده دورچین', 't'], ['dorchin_phone', 'تلفن تهیه‌کننده', 't'], ['note_owner', 'توضیحات', 't']]],
++  ['ساختمان', [['built', 'سال ساخت', 'n'], ['first_rent', 'اولین سال اجاره', 'n'], ['facade', 'نمای بیرونی', { m: ['سیمان', 'شیشه', 'سنگ', 'ترکیبی', 'کامپوزیت'] }], ['floors', 'تعداد طبقات', 'n'], ['floors_desc', 'شرح کامل طبقات', 't'], ['distance', 'فاصله تا حرم (متر)', 'n'], ['access', 'دسترسی اطراف هتل', { m: ['خودرو', 'اتوبوس', 'خودروی خدماتی', 'در خیابان اصلی', 'در کوچه', 'دسترسی مناسب'] }], ['note_build', 'توضیحات', 't']]],
++  ['تأسیسات', [['power', 'برق اضطراری', YN], ['power_count', 'تعداد ژنراتور / یو‌پی‌اس', 'n'], ['power_kva', 'توان', 't'], ['water', 'آبرسانی (مخازن، پمپ و…)', 't'], ['elev_count', 'تعداد آسانسور زائر', 'n'], ['elev_maker', 'شرکت سازنده آسانسور', 't'], ['elev_cap', 'ظرفیت آسانسور (کیلو / نفر)', 't'], ['elev_state', 'نور و دکور آسانسور', Q], ['elev_cargo', 'آسانسور بار', YN], ['elev_cargo_floor', 'آسانسور بار تا طبقه', 't'], ['tanks', 'تعداد مخازن آب', 'n'], ['tanks_vol', 'حجم کل مخازن آب', 't'], ['gasoil', 'تعداد مخازن گازوئیل', 'n'], ['boiler', 'بویلر', ['گازی', 'برقی']], ['roof_tanks', 'منابع آب پشت‌بام (تعداد)', 'n'], ['roof_vol', 'حجم منابع پشت‌بام', 't'], ['roof_material', 'جنس منبع آب', 't']]],
++  ['ایمنی و راهرو', [['cctv', 'دوربین مداربسته', { m: ['لابی', 'راهرو طبقات', 'رستوران', 'آشپزخانه'] }], ['fire', 'اعلام و اطفاء حریق', YN], ['stairs', 'پله اضطراری', YN], ['rail', 'نرده و محافظ راه‌پله', YN], ['extinguisher', 'کپسول آتش‌نشانی', { m: ['لابی', 'طبقات', 'رستوران'] }], ['hall_light', 'نور راهرو', { m: ['طبیعی', 'مصنوعی'] }], ['hall_wall', 'دیوارپوش', { m: ['کاغذ دیواری', 'رنگ', 'سنگ', 'کاشی'] }], ['hall_air', 'تهویه راهرو', { m: ['کولر', 'هواساز'] }], ['hall_floor', 'کفپوش', { m: ['سنگ', 'موکت', 'پارکت', 'سرامیک'] }], ['hall_width', 'عرض راهرو', 't'], ['note_safety', 'توضیحات', 't']]],
++  ['اتاق‌ها', [['room2', 'اتاق دو تخته', 'n'], ['room3', 'اتاق سه تخته', 'n'], ['room4', 'اتاق چهار تخته و بیشتر', 'n'], ['lock', 'قفل اتاق', ['کارت', 'کلید', 'کارت و کلید', 'اینترنتی']], ['room_state', 'کیفیت اتاق', Q], ['wc_state', 'کیفیت سرویس بهداشتی', Q], ['wc_west', 'توالت فرنگی', YN], ['wc_east', 'توالت عربی', YN], ['hvac', 'سرمایش و گرمایش', { m: ['مرکزی', 'اسپیلت', 'کولرگازی پنجره‌ای'] }], ['safe', 'گاوصندوق', YN], ['note_room', 'توضیحات', 't']]],
++  ['ورودی و لابی', [['ramp', 'رمپ ویلچر', YN], ['heater', 'هیتر ورودی', YN], ['lobby_fit', 'تناسب لابی با ظرفیت هتل', YN], ['lobby_wc', 'سرویس بهداشتی لابی', YN], ['air_curtain', 'پرده هوا', YN], ['shop', 'مغازه در لابی', YN], ['wheelchair', 'ویلچر', YN], ['lobby_area', 'مساحت لابی (متر)', 'n'], ['lobby_parts', 'متراژ دو قسمت لابی', 't']]],
++  ['غذاخوری', [['dining_count', 'تعداد سالن', 'n'], ['dining_layout', 'وضعیت سالن', ['یک طبقه پیوسته', 'یک طبقه چند بخش', 'دو طبقه']], ['chairs', 'صندلی در هر سالن', 't'], ['chairs_pct', 'نسبت صندلی به زائر (درصد)', 'n'], ['chairs_extra', 'صندلی قابل افزایش', 't'], ['table_state', 'کیفیت میز و صندلی', Q], ['equip_state', 'کیفیت تجهیزات', Q], ['dining_air', 'تهویه', { m: ['هواکش', 'کولر', 'اسپیلت'] }], ['dining_wc', 'سرویس بهداشتی مستقل', YN], ['dining_more', 'طبقه‌ی قابل تبدیل به غذاخوری', YN], ['note_dining', 'توضیحات', 't']]],
++  ['نمازخانه', [['pray', 'نمازخانه', YN], ['pray_area', 'متراژ / ابعاد', 't'], ['pray_air', 'تهویه', 't'], ['pray_floors', 'تعداد طبقات / بخش‌ها', 't'], ['pray_cap', 'ظرفیت', 'n'], ['pray_height', 'ارتفاع سقف (سانتی‌متر)', 'n'], ['pray_events', 'قابل استفاده برای مراسم', YN], ['pray_separate', 'در یک طبقه و مجزا', ['بله', 'خیر']], ['pray_shared', 'استفاده‌ی دیگر از آن طبقه (اداری و…)', ['بله', 'خیر']], ['pray_av', 'امکانات', { m: ['سیستم صوت', 'ویدئو پروژکتور'] }]]],
++  ['آشپزخانه و انبار', [['kitchen', 'محل طبخ غذا', YN], ['serving', 'امکانات کشیدن و توزیع', YN], ['salad', 'دستگاه سالادزنی', YN], ['sink', 'ظرفشویی مجزا', YN], ['dishwasher', 'دستگاه ظرفشویی', YN], ['store_count', 'تعداد انبار', 'n'], ['store_vol', 'متراژ انبار', 't'], ['store_place', 'محل انبار', 't'], ['store_state', 'کیفیت انبار', Q], ['cold_count', 'تعداد سردخانه', 'n'], ['cold_vol', 'متراژ سردخانه', 't'], ['cold_place', 'محل سردخانه', 't'], ['cold_state', 'کیفیت سردخانه', Q], ['laundry', 'لاندری', YN], ['laundry_guest', 'شستشوی لباس زائر', YN], ['note_kitchen', 'توضیحات', 't']]]
++];
++const FIELDS = SECTIONS.flatMap(s => s[1]);
++const REQUIRED = FIELDS.filter(f => !f[0].startsWith('note_'));
++const filled = v => Array.isArray(v) ? v.length > 0 : !!String(v ?? '').trim();
++const percent = d => Math.round(REQUIRED.filter(f => filled(d[f[0]])).length * 100 / REQUIRED.length);
++const STATUS = { new: '⚪ شروع نشده', draft: '✏️ در حال تکمیل', submitted: '⏳ در انتظار تأیید', returned: '↩️ برگشت داده شده', approved: '✅ تأیید شده' };
++
++let box, D, H, timer, sending = null;
++/* تغییرهای ارسال‌نشده روی گوشی می‌مانند تا با قطع اینترنت از بین نرود */
++const pKey = () => `hp:${D.me}:${H.region_id}:${H.hotel}`;
++const pending = () => { try { return JSON.parse(localStorage.getItem(pKey())) || {}; } catch (e) { return {}; } };
++const setPending = (x, k = pKey()) => { try { Object.keys(x).length ? localStorage.setItem(k, JSON.stringify(x)) : localStorage.removeItem(k); } catch (e) {} };
++let mem = {};
++function change(k, v) { H.data[k] = v; mem[k] = v; setPending(mem); state('در حال ذخیره…'); clearTimeout(timer); timer = setTimeout(flush, 900); progress(); }
++function state(t) { const el = box.querySelector('#hp-state'); if (el) el.textContent = t; }
++function progress() { const el = box.querySelector('#hp-pct'); if (el) el.textContent = fa(percent(H.data)) + '٪ تکمیل'; }
++async function flush() {
++  clearTimeout(timer);
++  if (sending) await sending;
++  const hotel = H, store = mem, changes = { ...store };
++  if (!hotel || !Object.keys(changes).length) return true;
++  const k0 = pKey();
++  sending = api('/api/profile/save', { body: { region_id: hotel.region_id, hotel: hotel.hotel, changes }, quiet: true, retry: true }).then(() => {
++    for (const k in changes) if (JSON.stringify(store[k]) === JSON.stringify(changes[k])) delete store[k];
++    setPending(store, k0); hotel.status = 'draft'; state('ذخیره شد ✓'); return true;
++  }).catch(e => { state('⚠️ ذخیره نشد؛ دوباره تلاش می‌شود'); toast(e.message, true); if (e.offline) timer = setTimeout(flush, 15000); return false; });
++  const ok = await sending; sending = null; return ok;
++}
++
++const btn = (act, label, cls) => `<button type="button" class="btn ${cls || ''}" data-act="${act}">${label}</button>`;
++function field([k, label, type]) {
++  const v = H.data[k], off = H.canEdit ? '' : ' disabled';
++  if (type === 't' || type === 'n') return `<label class="hp-f"><span>${label}</span><input data-k="${k}" ${type === 'n' ? 'inputmode="decimal"' : ''} maxlength="500" value="${esc(v || '')}"${off}></label>`;
++  const multi = !Array.isArray(type), opts = multi ? type.m : type;
++  return `<div class="hp-f"><span>${label}</span><div class="hp-chips" data-k="${k}" data-multi="${multi ? 1 : ''}">${opts.map(o => `<button type="button" data-v="${esc(o)}" class="${(multi ? (v || []).includes(o) : v === o) ? 'on' : ''}"${off}>${esc(o)}</button>`).join('')}</div></div>`;
++}
++
++function list() {
++  H = null;
++  const order = { submitted: D.isApprover ? 0 : 3, returned: 1, draft: 2, new: 4, approved: 5 };
++  const items = D.items.slice().sort((a, b) => order[a.status] - order[b.status] || a.hotel.localeCompare(b.hotel, 'fa'));
++  box.innerHTML = `<div class="hp-head"><b>📋 شناسنامه هتل‌ها</b>${btn('close', 'بستن', 'small')}</div>
++    ${D.canSetApprover ? `<label class="hp-f hp-card"><span>👤 تأییدکننده‌ی نهایی</span><select id="hp-approver"><option value="">انتخاب کنید…</option>${D.users.map(x => `<option value="${x.id}" ${x.id === D.approver ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
++    <input id="hp-q" placeholder="جستجوی هتل یا منطقه…">
++    ${items.map(h => `<button type="button" class="hp-row" data-i="${D.items.indexOf(h)}"><b>${esc(h.hotel)}</b><span>${esc(h.city)} · ${esc(h.region)}</span><span>${STATUS[h.status]} · ${fa(percent(h.data))}٪</span></button>`).join('') || '<div class="hp-card">هتلی برای شما ثبت نشده است.</div>'}`;
++  box.querySelector('#hp-q').addEventListener('input', e => box.querySelectorAll('.hp-row').forEach(r => r.hidden = !r.textContent.includes(e.target.value.trim())));
++  const sel = box.querySelector('#hp-approver');
++  if (sel) sel.addEventListener('change', async () => { if (!sel.value) return; try { await api('/api/profile/approver', { body: { id: +sel.value } }); toast('تأییدکننده ثبت شد.'); await load(); } catch (e) { toast(e.message, true); } });
++}
++
++function detail() {
++  const review = D.isApprover && H.status === 'submitted';
++  box.innerHTML = `<div class="hp-head"><b>${esc(H.hotel)}</b>${btn('back', 'بازگشت', 'small')}</div>
++    <div class="hp-card"><span>${esc(H.city)} · ${esc(H.region)}</span><br>${STATUS[H.status]} · <span id="hp-pct"></span> <span id="hp-state"></span>
++    ${H.note ? `<p class="hp-note">دلیل برگشت: ${esc(H.note)}</p>` : ''}${H.ok_name ? `<p>تأیید: ${esc(H.ok_name)} — ${fmtTs(H.ok_t)}</p>` : ''}${H.by_name ? `<p>آخرین ویرایش: ${esc(H.by_name)}</p>` : ''}</div>
++    ${SECTIONS.map((s, i) => `<details class="hp-card" ${i ? '' : 'open'}><summary>${s[0]}</summary>${s[1].map(field).join('')}</details>`).join('')}
++    <div class="hp-actions">${review ? `${btn('ok', '✅ تأیید نهایی')}${btn('return', '↩️ برگشت برای اصلاح')}` : ''}
++    ${H.canEdit && ['draft', 'returned'].includes(H.status) || H.canEdit && H.status === 'new' ? btn('submit', '📤 ارسال برای تأیید') : ''}${btn('print', '🖨️ چاپ / PDF')}</div>`;
++  progress();
++}
++
++async function load() { D = await api('/api/profile/list', { fresh: true }); list(); }
++function close() { box.remove(); box = null; }
++
++async function onClick(e) {
++  const row = e.target.closest('.hp-row');
++  if (row) { H = D.items[+row.dataset.i]; mem = pending(); Object.assign(H.data, mem); detail(); box.scrollTop = 0; if (Object.keys(mem).length) flush(); return; }
++  const chip = e.target.closest('.hp-chips button');
++  if (chip) {
++    const g = chip.parentElement, was = chip.classList.contains('on');
++    if (!g.dataset.multi) g.querySelectorAll('button').forEach(b => b.classList.remove('on'));
++    chip.classList.toggle('on', !was);
++    const on = [...g.querySelectorAll('.on')].map(b => b.dataset.v);
++    change(g.dataset.k, g.dataset.multi ? on : on[0] || '');
++    return;
++  }
++  const act = e.target.closest('[data-act]')?.dataset.act;
++  if (!act) return;
++  try {
++    if (act === 'print') { box.querySelectorAll('details').forEach(d => d.open = true); window.print(); return; }
++    const saved = !H || !H.canEdit || await flush();
++    if (!saved && act !== 'back' && act !== 'close') return;
++    clearTimeout(timer);
++    if (act === 'close') return close();
++    if (act === 'back') return await load();
++    const id = { region_id: H.region_id, hotel: H.hotel };
++    if (act === 'submit') {
++      if (!D.hasApprover) return toast('هنوز تأییدکننده تعیین نشده است.', true);
++      if (percent(H.data) < 100 && !confirm(`${fa(percent(H.data))}٪ تکمیل شده است. ارسال شود؟`)) return;
++      await api('/api/profile/submit', { body: id }); toast('برای تأیید ارسال شد.');
++    } else {
++      const note = act === 'return' ? (prompt('چه چیزی باید اصلاح شود؟') || '').trim() : '';
++      if (act === 'return' && !note) return;
++      await api('/api/profile/review', { body: { ...id, ok: act === 'ok', note, updated: H.updated } }); toast('ثبت شد.');
++    }
++    await load();
++  } catch (err) { toast(err.message, true); }
++}
++
++async function open() {
++  if (box) return;
++  box = document.createElement('div'); box.id = 'hp'; box.innerHTML = '<div class="hp-card">در حال بارگذاری…</div>';
++  document.body.appendChild(box);
++  box.addEventListener('click', onClick);
++  box.addEventListener('input', e => { const k = e.target.dataset.k; if (k && e.target.tagName === 'INPUT') change(k, e.target.value); });
++  try { await load(); } catch (e) { toast(e.message, true); close(); }
++}
++
++const style = document.createElement('style');
++style.textContent = `#hp-open{position:fixed;left:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:40;border:0;border-radius:24px;padding:11px 16px;background:#0E5A44;color:#fff;font:inherit;font-weight:700;box-shadow:0 3px 10px #0005}
++#hp{position:fixed;inset:0;z-index:50;overflow:auto;background:#FAF6EE;color:#2A2116;padding:12px 12px 90px}#hp>*{max-width:640px;margin:0 auto 10px}
++.hp-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.hp-card{display:block;background:#fff;border:1px solid #e4dccb;border-radius:12px;padding:12px}
++.hp-row{display:block;width:100%;text-align:right;background:#fff;border:1px solid #e4dccb;border-radius:12px;padding:12px;font:inherit;color:inherit}.hp-row span{display:block;font-size:.85em;opacity:.8}.hp-row[hidden]{display:none}
++.hp-card summary{font-weight:700;padding:4px 0}.hp-f{display:block;margin-top:14px}.hp-f>span{display:block;margin-bottom:5px}
++#hp input,#hp select{display:block;width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfc5ae;border-radius:8px;font:inherit;font-size:16px;background:#fff;color:inherit}
++.hp-chips{display:flex;flex-wrap:wrap;gap:6px}.hp-chips button{padding:9px 14px;border:1px solid #cfc5ae;border-radius:20px;background:#fff;color:inherit;font:inherit}.hp-chips button.on{background:#0E5A44;border-color:#0E5A44;color:#fff}
++.hp-actions{display:flex;flex-wrap:wrap;gap:8px}.hp-note{color:#a4341f}
++@media print{body>*:not(#hp){display:none!important}#hp{position:static;overflow:visible;background:#fff}#hp .btn,#hp-state{display:none}.hp-chips button:not(.on){display:none}.hp-chips button.on{color:#000;background:#fff}}`;
++document.head.appendChild(style);
++const fab = document.createElement('button');
++fab.id = 'hp-open'; fab.type = 'button'; fab.textContent = '📋 شناسنامه هتل'; fab.hidden = true;
++fab.addEventListener('click', open);
++document.body.appendChild(fab);
++setInterval(() => { fab.hidden = !HR.token; if (!HR.token && box) close(); }, 1000);
++})();
+diff --git a/team.html b/team.html
+index 97ba400..ed98ca3 100644
+--- a/team.html
++++ b/team.html
+@@ -30,5 +30,6 @@
+ <script src="team-view.js"></script>
+ <script src="team-weekly.js"></script>
+ <script src="team-bootstrap.js"></script>
++<script src="team-profile.js"></script>
+ </body>
+ </html>
+diff --git a/worker/guard.js b/worker/guard.js
+index 3571402..f7234e2 100644
+--- a/worker/guard.js
++++ b/worker/guard.js
+@@ -158,9 +158,12 @@ async function teamBackup(env, force) {
+   if (!env.HDB) return { mode: 'team', error: 'HDB not bound' };
+   const now = Date.now(), day = new Date(now + 3.5 * H).toISOString().slice(0, 10), last = await cfgJson(env, 'bk:team', {});
+   if (!force && last.day === day) return { mode: 'team', skip: true };
+-  const res = await env.HDB.batch(TEAM_TABLES.map(t => env.HDB.prepare('SELECT * FROM ' + t)));
++  /* جدول‌های شناسنامه هتل بعد از اولین استفاده ساخته می‌شوند */
++  const extra = (await env.HDB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('hotel_profile', 'profile_cfg')").all()).results.map(r => r.name);
++  const tables = TEAM_TABLES.concat(extra);
++  const res = await env.HDB.batch(tables.map(t => env.HDB.prepare('SELECT * FROM ' + t)));
+   const ts = new Date(now).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+-  const body = JSON.stringify({ kind: 'hamyar-hotels', ts, tables: Object.fromEntries(TEAM_TABLES.map((t, i) => [t, res[i].results])) });
++  const body = JSON.stringify({ kind: 'hamyar-hotels', ts, tables: Object.fromEntries(tables.map((t, i) => [t, res[i].results])) });
+   const gz = new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+   const sha = hex(await crypto.subtle.digest('SHA-256', gz)), name = 'team/' + ts, P = 512 * 1024, n = Math.ceil(gz.length / P);
+   await env.BKDB.batch([...Array(n).keys()].map(i => env.BKDB.prepare('INSERT OR REPLACE INTO chunks (name, i, data) VALUES (?, ?, ?)').bind(name, i, gz.subarray(i * P, (i + 1) * P)))
+diff --git a/worker/team-api/index.js b/worker/team-api/index.js
+index c7c8e20..9d8fd58 100644
+--- a/worker/team-api/index.js
++++ b/worker/team-api/index.js
+@@ -8,6 +8,7 @@
+ ══════════════════════════════════════════ */
+ import { scrypt } from './scrypt.js';
+ import { logError } from '../errlog.js';
++import { profileApi } from './profile.js';
+ 
+ const RP_ID = 'mirahmadian.github.io', ORIGIN = 'https://' + RP_ID;
+ const SESSION_DAYS = 30, KEEP_DAYS = 7;
+@@ -809,6 +810,7 @@ async function api(req, url, u) {
+     return { ok: true };
+   }
+   if (u.must_change) fail(403, 'ابتدا رمز موقت را عوض کنید.');
++  if (p.startsWith('/api/profile/')) return profileApi({ u, p, m, url, body, all, one, run, fail, full: isFull });
+   if (p === '/api/passkey/reg-options' && m === 'POST') return registerOptions(u);
+   if (p === '/api/passkey/register' && m === 'POST') { const b = await body(); try { await registerVerify(u, b); } catch (e) { fail(400, e.message); } return { ok: true }; }
+   if ((mm = p.match(/^\/api\/passkeys\/([A-Za-z0-9_-]+)$/)) && m === 'DELETE') { await run('DELETE FROM passkeys WHERE id = ? AND user_id = ?', mm[1], u.id); return { ok: true }; }
+diff --git a/worker/team-api/profile.js b/worker/team-api/profile.js
+new file mode 100644
+index 0000000..329bf6b
+--- /dev/null
++++ b/worker/team-api/profile.js
+@@ -0,0 +1,88 @@
++/* 📋 شناسنامه هتل — مدیر ثابت و مدیر منطقه پر می‌کنند، «تأییدکننده»ی انتخابی تأیید نهایی می‌کند */
++const SCHEMA = [
++  "CREATE TABLE IF NOT EXISTS hotel_profile (region_id INTEGER NOT NULL, hotel TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'draft', note TEXT, by_name TEXT, updated INTEGER NOT NULL, ok_name TEXT, ok_t INTEGER, PRIMARY KEY (region_id, hotel))",
++  'CREATE TABLE IF NOT EXISTS profile_cfg (k TEXT PRIMARY KEY, v TEXT NOT NULL)'
++];
++const RECENT = 'w.id IN (SELECT w2.id FROM weeks w2 WHERE w2.region_id = w.region_id ORDER BY w2.imported DESC LIMIT 3)';
++
++export async function profileApi({ u, p, m, url, body, all, one, run, fail, full }) {
++  for (const q of SCHEMA) await run(q);
++  const approver = +((await one("SELECT v FROM profile_cfg WHERE k = 'approver'")) || {}).v || 0;
++  const isApprover = approver === u.id;
++
++  /* هتل‌هایی که این کاربر اجازه‌ی ویرایششان را دارد */
++  const mine = async () => {
++    const base = `SELECT DISTINCT w.region_id, e.hotel FROM entries e JOIN weeks w ON w.id = e.week_id`;
++    if (u.role === 'super') return all(`${base} WHERE ${RECENT}`);
++    if (u.role === 'region') return all(`${base} WHERE w.region_id = ? AND ${RECENT}`, u.region_id);
++    return all(`${base} JOIN assign a ON a.entry_id = e.id WHERE a.user_id = ? AND ${RECENT}`, u.id);
++  };
++  const key = x => x.region_id + '|' + x.hotel;
++
++  if (p === '/api/profile/list' && m === 'GET') {
++    const own = await mine(), ownKeys = new Set(own.map(key));
++    const saved = await all('SELECT * FROM hotel_profile');
++    const map = new Map(own.map(h => [key(h), { region_id: h.region_id, hotel: h.hotel, data: '{}', status: 'new' }]));
++    for (const s of saved) {
++      const k = key(s);
++      if (ownKeys.has(k) || u.role === 'super' || (u.role === 'region' && s.region_id === u.region_id) || (isApprover && s.status !== 'draft')) map.set(k, s);
++    }
++    const regions = await all('SELECT id, name, city FROM regions');
++    const items = [...map.values()].map(h => {
++      const r = regions.find(x => x.id === h.region_id) || {};
++      return { ...h, data: JSON.parse(h.data), region: r.name || '', city: r.city || '', canEdit: ownKeys.has(key(h)) || u.role === 'super' || (u.role === 'region' && h.region_id === u.region_id) };
++    });
++    const canSetApprover = full(u);
++    return {
++      me: u.id, items, isApprover, hasApprover: !!approver, canSetApprover, approver,
++      users: canSetApprover ? await all("SELECT id, name, role FROM users WHERE active = 1 AND IFNULL(viewer, 0) = 0 ORDER BY role DESC, name") : []
++    };
++  }
++
++  if (m !== 'POST') fail(404, 'پیدا نشد');
++  const b = await body();
++
++  if (p === '/api/profile/approver') {
++    if (!full(u)) fail(403, 'تأییدکننده را فقط مدیر سامانه انتخاب می‌کند.');
++    const x = await one('SELECT id FROM users WHERE id = ? AND active = 1 AND IFNULL(viewer, 0) = 0', +b.id);
++    if (!x) fail(400, 'کاربر پیدا نشد.');
++    await run("INSERT OR REPLACE INTO profile_cfg (k, v) VALUES ('approver', ?)", String(x.id));
++    return { ok: true };
++  }
++
++  const R = +b.region_id, hotel = String(b.hotel || '').slice(0, 200);
++  const row = await one('SELECT * FROM hotel_profile WHERE region_id = ? AND hotel = ?', R, hotel);
++
++  if (p === '/api/profile/review') {
++    if (!isApprover) fail(403, 'تأیید نهایی فقط با کاربر تأییدکننده است.');
++    if (!row || row.status !== 'submitted') fail(400, 'این شناسنامه در انتظار تأیید نیست.');
++    if (row.updated !== +b.updated) fail(409, 'شناسنامه تغییر کرده است؛ دوباره بازش کنید.');
++    const note = String(b.note || '').trim().slice(0, 500);
++    if (!b.ok && !note) fail(400, 'دلیل برگشت را بنویسید.');
++    await run('UPDATE hotel_profile SET status = ?, note = ?, ok_name = ?, ok_t = ?, updated = ? WHERE region_id = ? AND hotel = ?',
++      b.ok ? 'approved' : 'returned', b.ok ? null : note, b.ok ? u.name : null, b.ok ? Date.now() : null, Date.now(), R, hotel);
++    return { ok: true };
++  }
++
++  const allowed = u.role === 'super' || (u.role === 'region' && R === u.region_id) || (await mine()).some(x => x.region_id === R && x.hotel === hotel);
++  if (!allowed || !(await one('SELECT 1 FROM entries e JOIN weeks w ON w.id = e.week_id WHERE w.region_id = ? AND e.hotel = ?', R, hotel) || row)) fail(403, 'این هتل به شما سپرده نشده است.');
++
++  if (p === '/api/profile/save') {
++    const changes = Object.entries(b.changes || {});
++    if (!changes.length || changes.length > 100) fail(400, 'درخواست نامعتبر');
++    for (const [k, v] of changes) if (!/^[a-z0-9_]{1,30}$/.test(k) || JSON.stringify(v ?? '').length > 2000) fail(400, 'مقدار نامعتبر یا خیلی بلند است.');
++    await run('INSERT OR IGNORE INTO hotel_profile (region_id, hotel, updated) VALUES (?, ?, ?)', R, hotel, Date.now());
++    for (const [k, v] of changes)
++      await run(`UPDATE hotel_profile SET data = json_set(data, '$.${k}', json(?)), status = 'draft', ok_name = NULL, ok_t = NULL, by_name = ?, updated = ? WHERE region_id = ? AND hotel = ?`,
++        JSON.stringify(v ?? ''), u.name, Date.now(), R, hotel);
++    return { ok: true };
++  }
++
++  if (p === '/api/profile/submit') {
++    if (!row) fail(400, 'هنوز چیزی ثبت نشده است.');
++    if (row.status === 'approved') fail(400, 'این شناسنامه تأیید شده است.');
++    await run("UPDATE hotel_profile SET status = 'submitted', note = NULL, updated = ? WHERE region_id = ? AND hotel = ?", Date.now(), R, hotel);
++    return { ok: true };
++  }
++  fail(404, 'پیدا نشد');
++}
+diff --git a/worker/team-api/restore.mjs b/worker/team-api/restore.mjs
+index fcd972d..47af9a9 100644
+--- a/worker/team-api/restore.mjs
++++ b/worker/team-api/restore.mjs
+@@ -20,5 +20,9 @@ for (const t of ORDER) for (const r of d.tables[t] || []) {
+   const k = Object.keys(r);
+   out.push(`INSERT INTO ${t} (${k.join(', ')}) VALUES (${k.map(c => lit(r[c])).join(', ')});`);
+ }
++for (const t of ['hotel_profile', 'profile_cfg']) if (d.tables[t]) {
++  out.push(`DELETE FROM ${t};`);
++  for (const r of d.tables[t]) out.push(`INSERT INTO ${t} (${Object.keys(r).join(', ')}) VALUES (${Object.values(r).map(lit).join(', ')});`);
++}
+ console.log(out.join('\n'));
+ console.error(`backup ${d.ts}: ${ORDER.map(t => `${t} ${(d.tables[t] || []).length}`).join(', ')}`);
