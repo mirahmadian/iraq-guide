@@ -1145,7 +1145,7 @@ const CARAVAN_DATA = {
               ]
             },
             "dinner": {
-              "main": "چلو جوجه کباب با استخوان",
+              "main": "ران مرغ فر پز",
               "fruit": "میوه فصل",
               "sides": [
                 {
@@ -1214,7 +1214,7 @@ const CARAVAN_DATA = {
               ]
             },
             "lunch": {
-              "main": "سبزی پلو با ماهی",
+              "main": "آبگوشت",
               "fruit": "پرتقال",
               "sides": [
                 {
