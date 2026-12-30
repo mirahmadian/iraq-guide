@@ -1,4 +1,4 @@
-const CACHE = 'caravan-2.157';
+const CACHE = 'caravan-2.158';
 const STATIC = [
   './',
   'index.html',
