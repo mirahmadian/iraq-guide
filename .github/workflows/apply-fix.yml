@@ -1,0 +1,76 @@
+# اعمال فایل اصلاح (patch) و انتشار سرورها — از گوشی: Actions ← «اعمال اصلاحات» ← Run workflow
+name: اعمال اصلاحات
+on:
+  workflow_dispatch:
+    inputs:
+      only_check:
+        description: 'فقط بررسی کن، چیزی را منتشر نکن'
+        type: boolean
+        default: true
+permissions:
+  contents: write
+  pages: write
+  actions: write
+concurrency: apply-fix
+jobs:
+  apply:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_ACCOUNT_ID: a91f356636de925d0f9ff85adabb3c3e
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: اعمال فایل اصلاح
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(*.patch)
+          if [ ${#files[@]} -ne 1 ]; then echo "::error::باید دقیقاً یک فایل patch در پوشه اصلی باشد (الان ${#files[@]})"; exit 1; fi
+          p="${files[0]}"
+          cp "$p" /tmp/fix.patch
+          git apply --check /tmp/fix.patch
+          git rm -q "$p"
+          git apply --index /tmp/fix.patch
+          git diff --cached --stat | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: بررسی خطای نوشتاری کدها
+        run: |
+          set -euo pipefail
+          git diff --cached --name-only --diff-filter=AMR | { grep -E '\.(js|mjs)$' || true; } | while read -r f; do
+            case "$f" in
+              worker/*) cp "$f" /tmp/check.mjs; node --check /tmp/check.mjs ;;
+              *) node --check "$f" ;;
+            esac
+            echo "سالم: $f"
+          done
+      - name: انتشار سرورها
+        if: ${{ !inputs.only_check }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --cached --name-only)
+          team=0; reviews=0
+          echo "$changed" | grep -q '^worker/team-api/' && team=1
+          if echo "$changed" | grep '^worker/' | grep -qv '^worker/team-api/'; then team=1; reviews=1; fi
+          if [ $team = 1 ]; then (cd worker/team-api && npx --yes wrangler@4.177.0 deploy); fi
+          if [ $reviews = 1 ]; then (cd worker && npx --yes wrangler@4.177.0 deploy); fi
+          sleep 10
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://hamyar-team.hamyar-karevan.workers.dev/api/me)
+          if [ "$code" != 401 ]; then echo "::error::سامانه بعد از انتشار پاسخ درست نداد ($code). در Cloudflare به نسخه قبلی برگردانید."; exit 1; fi
+          echo "✅ سامانه پاسخ می‌دهد" >> "$GITHUB_STEP_SUMMARY"
+      - name: ثبت در مخزن و ساخت سایت
+        if: ${{ !inputs.only_check }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Apply fix from phone"
+          git pull --rebase
+          git push
+          gh workflow run version.yml --ref main
+          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${{ github.repository }}/pages/builds" >/dev/null || true
