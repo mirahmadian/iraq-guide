@@ -52,7 +52,7 @@ function nidNormalize(v) {
 const pwNorm = pw => toLatin(String(pw).trim());
 async function pbkdf2(pw, salt) {
   const k = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveBits']);
-  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode(salt), iterations: 600000 }, k, 256));
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode(salt), iterations: 100000 }, k, 256));
 }
 async function pbkdf2Legacy(pw, salt) {
   const k = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveBits']);
@@ -61,7 +61,7 @@ async function pbkdf2Legacy(pw, salt) {
 async function pbkdf2Pepper(pw, salt, env) {
   const raw = await sha((env && env.SALT ? env.SALT : '') + ':' + salt + ':' + pw);
   const k = await crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveBits']);
-  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode(salt), iterations: 600000 }, k, 256));
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode(salt), iterations: 100000 }, k, 256));
 }
 async function hashPassword(pw) { const salt = 'p3$' + hex(rand(16)); return { salt, hash: await pbkdf2Pepper(pwNorm(pw), salt, ENV) }; }
 async function checkPassword(u, pw) {

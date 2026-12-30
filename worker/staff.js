@@ -27,9 +27,9 @@ export function nidValid(c) {
 }
 
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
-/* رمز همکار: v2 = PBKDF2-SHA256 (600k) روی کلید مشتق‌شده مشتری + pepper از SALT.
+/* رمز همکار: v2 = PBKDF2-SHA256 (100k) روی کلید مشتق‌شده مشتری + pepper از SALT.
    هش‌های قدیمی (SHA-256 تکی) فقط برای ورود خوانده می‌شوند و همان لحظه به v2 ارتقا پیدا می‌کنند. */
-const PBKDF2_ITERS = 600000;
+const PBKDF2_ITERS = 100000; /* سقف Cloudflare Workers */
 async function pbkdf2Hash(keyHex, salt, env) {
   const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.SALT + ':' + salt + ':' + keyHex));
   const k = await crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveBits']);
