@@ -67,9 +67,12 @@ function list() {
   const items = D.items.slice().sort((a, b) => order[a.status] - order[b.status] || a.hotel.localeCompare(b.hotel, 'fa'));
   box.innerHTML = `<div class="hp-head"><b>📋 شناسنامه هتل‌ها</b>${btn('close', 'بستن', 'small')}</div>
     ${D.canSetApprover ? `<label class="hp-f hp-card"><span>👤 تأییدکننده‌ی نهایی</span><select id="hp-approver"><option value="">انتخاب کنید…</option>${D.users.map(x => `<option value="${x.id}" ${x.id === D.approver ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+    ${(D.peers || []).length ? `<label class="hp-f hp-card"><span>👁️ دیدن از نگاه مدیر ثابت (فقط مشاهده)</span><select id="hp-as"><option value="">صفحه‌ی خودم</option>${D.peers.map(x => `<option value="${x.id}" ${x.id === D.as ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
     <input id="hp-q" placeholder="جستجوی هتل یا منطقه…">
     ${items.map(h => `<button type="button" class="hp-row" data-i="${D.items.indexOf(h)}"><b>${esc(h.hotel)}</b><span>${esc(h.city)} · ${esc(h.region)}</span><span>${STATUS[h.status]} · ${fa(percent(h.data))}٪ · ${fa(missing(h.data).length)} مورد مانده</span></button>`).join('') || '<div class="hp-card">هتلی برای شما ثبت نشده است.</div>'}`;
   box.querySelector('#hp-q').addEventListener('input', e => box.querySelectorAll('.hp-row').forEach(r => r.hidden = !r.textContent.includes(e.target.value.trim())));
+  const as = box.querySelector('#hp-as');
+  if (as) as.addEventListener('change', async () => { try { await load(+as.value); } catch (e) { toast(e.message, true); } });
   const sel = box.querySelector('#hp-approver');
   if (sel) sel.addEventListener('change', async () => { if (!sel.value) return; try { await api('/api/profile/approver', { body: { id: +sel.value } }); toast('تأییدکننده ثبت شد.'); await load(); } catch (e) { toast(e.message, true); } });
 }
@@ -86,9 +89,9 @@ function detail() {
   progress();
 }
 
-async function load() { D = await api('/api/profile/list', { fresh: true }); list(); }
+async function load(as = D && box.querySelector('#hp-as') ? D.as : 0) { D = await api('/api/profile/list' + (as ? '?as=' + as : ''), { fresh: true }); list(); }
 function close() { if (box) box.remove(); box = null; H = null; }
-function showDetail(h) { H = h; mem = pending(); Object.assign(H.data, mem); detail(); box.scrollTop = 0; if (Object.keys(mem).length) flush(); }
+function showDetail(h) { H = h; mem = h.canEdit ? pending() : {}; Object.assign(H.data, mem); detail(); box.scrollTop = 0; if (Object.keys(mem).length) flush(); }
 
 async function onClick(e) {
   const row = e.target.closest('.hp-row');
@@ -127,7 +130,7 @@ async function onClick(e) {
 }
 
 function mount() {
-  close();
+  close(); D = null;
   box = document.createElement('div'); box.id = 'hp'; box.innerHTML = '<div class="hp-card">در حال بارگذاری…</div>';
   document.body.appendChild(box);
   box.addEventListener('input', e => { const k = e.target.dataset.k; if (k && e.target.tagName === 'INPUT') change(k, e.target.value); });

@@ -11,7 +11,7 @@ export async function profileApi({ u, p, m, url, body, all, one, run, fail, full
   const isApprover = approver === u.id;
 
   /* هتل‌هایی که این کاربر اجازه‌ی ویرایششان را دارد */
-  const mine = async () => {
+  const mine = async (u) => {
     const base = `SELECT DISTINCT w.region_id, e.hotel FROM entries e JOIN weeks w ON w.id = e.week_id`;
     if (u.role === 'super') return all(`${base} WHERE ${RECENT}`);
     if (u.role === 'region') return all(`${base} WHERE w.region_id = ? AND ${RECENT}`, u.region_id);
@@ -20,7 +20,24 @@ export async function profileApi({ u, p, m, url, body, all, one, run, fail, full
   const key = x => x.region_id + '|' + x.hotel;
 
   if (p === '/api/profile/list' && m === 'GET') {
-    const own = await mine(), ownKeys = new Set(own.map(key));
+    /* «دیدن از نگاه مدیر ثابت» (فقط خواندنی): مدیر سامانه و تأییدکننده همه را، مدیر منطقه فقط منطقه‌ی خودش */
+    const canPeek = u.role === 'super' || u.role === 'region' || isApprover;
+    const peers = canPeek ? (await all("SELECT id, name, region_id FROM users WHERE active = 1 AND IFNULL(viewer, 0) = 0 AND (role = 'fm' OR id IN (SELECT user_id FROM assign)) ORDER BY name"))
+      .filter(x => x.id !== u.id && (u.role === 'super' || isApprover || x.region_id === u.region_id)) : [];
+    const as = +url.searchParams.get('as') || 0;
+    if (as) {
+      const t = peers.find(x => x.id === as);
+      if (!t) fail(403, 'دیدن صفحه‌ی این کاربر برای شما مجاز نیست.');
+      const hotels = await mine({ ...t, role: 'fm' });
+      const rows = await all('SELECT p.*, r.city FROM hotel_profile p JOIN regions r ON r.id = p.region_id ORDER BY p.updated DESC');
+      const regs = await all('SELECT id, name, city FROM regions');
+      const items = hotels.map(h => {
+        const r = regs.find(x => x.id === h.region_id) || {}, s = rows.find(x => x.hotel === h.hotel && x.city === r.city);
+        return { ...(s || { status: 'new' }), region_id: h.region_id, hotel: h.hotel, data: JSON.parse(s ? s.data : '{}'), region: r.name || '', city: r.city || '', canEdit: false };
+      });
+      return { me: u.id, as: t.id, items, peers, isApprover: false, hasApprover: !!approver, canSetApprover: false, users: [] };
+    }
+    const own = await mine(u), ownKeys = new Set(own.map(key));
     const saved = await all('SELECT * FROM hotel_profile');
     const regions = await all('SELECT id, name, city FROM regions');
     const reg = id => regions.find(x => x.id === id) || {};
@@ -42,7 +59,7 @@ export async function profileApi({ u, p, m, url, body, all, one, run, fail, full
     }
     const canSetApprover = full(u);
     return {
-      me: u.id, items, isApprover, hasApprover: !!approver, canSetApprover, approver,
+      me: u.id, items, peers, isApprover, hasApprover: !!approver, canSetApprover, approver,
       users: canSetApprover ? await all("SELECT id, name, role FROM users WHERE active = 1 AND IFNULL(viewer, 0) = 0 ORDER BY role DESC, name") : []
     };
   }
@@ -74,7 +91,7 @@ export async function profileApi({ u, p, m, url, body, all, one, run, fail, full
     return { ok: true };
   }
 
-  const allowed = u.role === 'super' || (u.role === 'region' && R === u.region_id) || (await mine()).some(x => x.region_id === R && x.hotel === hotel);
+  const allowed = u.role === 'super' || (u.role === 'region' && R === u.region_id) || (await mine(u)).some(x => x.region_id === R && x.hotel === hotel);
   if (!allowed || !(await one('SELECT 1 FROM entries e JOIN weeks w ON w.id = e.week_id WHERE w.region_id = ? AND e.hotel = ?', R, hotel) || row)) fail(403, 'این هتل به شما سپرده نشده است.');
 
   if (p === '/api/profile/save') {
