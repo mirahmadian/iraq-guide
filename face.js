@@ -5,8 +5,8 @@
    خودِ عکس فرد پیداشده هرگز به سرور نمی‌رود؛ فقط امضای عددی برای مقایسه.
    مرزهای شباهت باید با worker/lostcase.js یکی باشد.
 ══════════════════════════════════════════ */
-const LOST_LIB = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js';
-const LOST_MODEL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model';
+const LOST_LIB = 'vendor/face-api/face-api.js';
+const LOST_MODEL = 'vendor/face-api/model';
 const lostFa = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 /* بارگذاری کتابخانه و مدل‌ها (یک بار؛ حدود ۱۲ مگ، بعد از بار اول از حافظه‌ی مرورگر) */
 let faceReadyP = null;
@@ -15,7 +15,7 @@ function faceReady() {
   faceReadyP = (async () => {
     if (!window.faceapi) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = LOST_LIB; s.onload = ok; s.onerror = () => no(new Error('بارگذاری کتابخانه‌ی تشخیص چهره ممکن نشد (اینترنت؟)')); document.head.appendChild(s); });
     /* گوشی‌هایی که WebGL ندارند: موتور WASM، و در بدترین حالت CPU */
-    try { faceapi.tf.setWasmPaths('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist/'); } catch (e) {}
+    /* WASM path خارجی حذف شد؛ WebGL پیش‌فرض است و در نبودش backend بعدی (wasm/cpu از باندل خود face-api) امتحان می‌شود */
     let okB = false;
     for (const b of ['webgl', 'wasm', 'cpu']) { try { if (await faceapi.tf.setBackend(b)) { await faceapi.tf.ready(); okB = true; break; } } catch (e) {} }
     if (!okB) throw new Error('این مرورگر از اجرای مدل پشتیبانی نمی‌کند؛ کروم را به‌روز کنید.');

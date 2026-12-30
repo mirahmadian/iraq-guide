@@ -2,7 +2,8 @@
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <link rel="preconnect" href="https://188-121-118-223.nip.io" crossorigin>
+  <link rel="preconnect" href="https://188-121-118-223.sslip.io" crossorigin>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-zihcdFi6e0l24URZBQHyeQpiFq6yiKz7cio8cp9EHR4=' 'sha256-5zK7jDUSwSrAg5uPPwNGHoZHrCXiBVGWK7FrPQmQrUc='; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://hamyar-team.hamyar-karevan.workers.dev https://hamyar-reviews.hamyar-karevan.workers.dev; media-src 'self' blob: https://hamyar-team.hamyar-karevan.workers.dev https://hamyar-reviews.hamyar-karevan.workers.dev; font-src 'self' data:; connect-src 'self' https://api.github.com https://hamyar-reviews.hamyar-karevan.workers.dev https://hamyar-team.hamyar-karevan.workers.dev https://188-121-118-223.sslip.io; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>پنل مدیریت | راهنمای کاروان عراق</title>
   <link rel="stylesheet" href="fonts/fonts.css">
@@ -1468,7 +1469,7 @@ function updateHotelPhone(cityId,hi,pi,field,val){hotelState[cityId][hi].contact
    OUTPUT
 ══════════════════════════════════════════ */
 function qq(s){return JSON.stringify(s||'');}
-function escH(s){return(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
+function escH(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 const DEFAULT_SITE={
   appTitle:'راهنمای کاروان عراق',

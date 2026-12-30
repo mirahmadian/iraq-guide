@@ -16,8 +16,8 @@
 })();
 
 /* ── PDF → تصویر (با pdf.js، فقط در پنل ادمین) ── */
-const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const PDFJS_URL = 'vendor/pdfjs/pdf.min.js';
+const PDFJS_WORKER = 'vendor/pdfjs/pdf.worker.min.js';
 const MAP_MAX_SIDE = 3600;
 const MAP_MAX_PDF_MB = 25;
 const cityMapBusy = {};

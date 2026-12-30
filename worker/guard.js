@@ -13,7 +13,7 @@ import { HANDOVER, OWNER_STEPS } from './handover.js';
 import { ERRLOG, logError } from './errlog.js';
 import { ghToken } from './staff.js';
 export { logError };
-const SRV = 'https://188-121-118-223.sslip.io', SRV80 = 'http://188-121-118-223.sslip.io';
+const SRV = 'https://188-121-118-223.sslip.io', SRV80 = 'https://188-121-118-223.sslip.io'; /* قبلاً HTTP بود؛ حالا هر دو HTTPS (وقتی سرور گواهی گرفت) */
 const CHECKS = [
   { k: 'team', name: 'سامانه نواقص هتل‌ها (روی Cloudflare)', url: 'https://hamyar-team.hamyar-karevan.workers.dev/api/me', ok: s => s === 401 || s === 200 },
   { k: 'chap', name: 'سامانه چاپ و بسته‌بندی', url: SRV80 + '/chap/login', ok: s => s >= 200 && s < 500 },
@@ -314,9 +314,9 @@ export async function handleGuardAdmin(p, req, env, url, json, err) {
     const v = f && await readChunks(env, k, f.bytes);
     if (!v) return err('این نسخه پیدا نشد (شاید منقضی شده).', 404);
     return new Response(v, { headers: { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="hamyar-${k.replace('/', '-')}${/^(team|memory)\//.test(k) ? '.json.gz' : '.tar.gz'}"`,
-      'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Disposition' } });
+      'Access-Control-Allow-Origin': 'https://mirahmadian.github.io', 'Access-Control-Expose-Headers': 'Content-Disposition', 'Vary': 'Origin' } });
   }
-  if (p === '/admin/guard/report' && req.method === 'GET') return new Response(await report(env), { headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
+  if (p === '/admin/guard/report' && req.method === 'GET') return new Response(await report(env), { headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Access-Control-Allow-Origin': 'https://mirahmadian.github.io', 'Cache-Control': 'no-store', 'Vary': 'Origin' } });
   if (p === '/admin/guard/run' && req.method === 'POST') { try { await csCheck(env, true); } catch (e) {} return json(await guardRun(env, true)); }
   if (p === '/admin/guard/space' && req.method === 'POST') return json(await spaceTick(env, notify, true));
   if (p === '/admin/guard/test' && req.method === 'POST') return json({ sent: await notify(env, '🔔 پیام آزمایشی نگهبان سرور همیار — اگر این را می‌بینید، هشدارها درست به شما می‌رسد.') });

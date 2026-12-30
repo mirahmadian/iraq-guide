@@ -34,7 +34,7 @@ function bkRender(msg) {
 }
 function bkZipLib() {
   if (window.zip && zip.ZipWriter) return Promise.resolve();
-  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@zip.js/zip.js@2.7.52/dist/zip-full.min.js';
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/zip-full.min.js';
     s.onload = ok; s.onerror = () => no(new Error('بارگذاری سازنده‌ی ZIP ممکن نشد (اینترنت؟)')); document.head.appendChild(s); });
 }
 const bkQ = s => "'" + String(s).replace(/'/g, "''") + "'";

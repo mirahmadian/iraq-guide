@@ -149,7 +149,7 @@ async function mgaOtp(phone) {
 /* ── اکسل / CSV ── */
 function mgaSheetJS() {
   if (window.XLSX) return Promise.resolve();
-  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; s.onerror = () => no(new Error('بارگذاری خواننده‌ی اکسل ممکن نشد (اینترنت؟)')); document.head.appendChild(s); });
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/xlsx-style.js'; s.onload = ok; s.onerror = () => no(new Error('بارگذاری خواننده‌ی اکسل ممکن نشد (اینترنت؟)')); document.head.appendChild(s); });
 }
 async function mgaFile(inp) {
   const f = inp.files[0]; if (!f) return;

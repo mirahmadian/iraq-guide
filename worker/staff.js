@@ -27,6 +27,37 @@ export function nidValid(c) {
 }
 
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+/* رمز همکار: v2 = PBKDF2-SHA256 (600k) روی کلید مشتق‌شده مشتری + pepper از SALT.
+   هش‌های قدیمی (SHA-256 تکی) فقط برای ورود خوانده می‌شوند و همان لحظه به v2 ارتقا پیدا می‌کنند. */
+const PBKDF2_ITERS = 600000;
+async function pbkdf2Hash(keyHex, salt, env) {
+  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.SALT + ':' + salt + ':' + keyHex));
+  const k = await crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: PBKDF2_ITERS, hash: 'SHA-256' }, k, 256);
+  return hex(bits);
+}
+async function newPwHash(keyHex, env) { const salt = 'p2$' + randHex(16); return { salt, hash: await pbkdf2Hash(keyHex, salt, env) }; }
+async function pwOk(u, keyHex, env) {
+  if (!u || !/^[0-9a-f]{64}$/.test(keyHex || '')) return false;
+  if (String(u.salt).startsWith('p2$')) return await pbkdf2Hash(keyHex, u.salt, env) === u.hash;
+  return await sha(u.salt + keyHex) === u.hash; /* قدیمی */
+}
+async function pwRehash(env, user, keyHex, u) {
+  if (String(u.salt).startsWith('p2$')) return;
+  const h = await newPwHash(keyHex, env);
+  await env.DB.prepare('UPDATE staff SET salt = ?, hash = ? WHERE user = ?').bind(h.salt, h.hash, user).run();
+}
+/* تشخیص واقعی محتوای آپلود بر اساس magic-bytes — پسوند به‌تنهایی کافی نیست */
+function sniffUpload(bytes, ext) {
+  const s = (a, b) => bytes.slice(a, b);
+  const txt = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(0, 512)).replace(/^\s+/, '');
+  if (txt.startsWith('<svg') || txt.startsWith('<?xml')) return null; /* SVG و XML هرگز */
+  if (ext === 'jpg' || ext === 'jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? 'image/jpeg' : null;
+  if (ext === 'png') return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 ? 'image/png' : null;
+  if (ext === 'webp') return new TextDecoder().decode(s(0, 4)) === 'RIFF' && new TextDecoder().decode(s(8, 12)) === 'WEBP' ? 'image/webp' : null;
+  if (ext === 'pdf') return new TextDecoder().decode(s(0, 5)) === '%PDF-' ? 'application/pdf' : null;
+  return null;
+}
 async function sha(s) { return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))); }
 function randHex(n) { return hex(crypto.getRandomValues(new Uint8Array(n))); }
 
@@ -133,7 +164,8 @@ export async function handleStaff(p, req, env, body, json, err, limited, ip) {
     /* سقف تلاش برای هر حساب، حتی از چند IP */
     if (await limited(env, 'login-u:' + await sha(env.SALT + user), 30, 3600)) return err('تعداد تلاش‌ها زیاد است. یک ساعت دیگر دوباره امتحان کنید.', 429);
     const u = await env.DB.prepare('SELECT * FROM staff WHERE user = ?').bind(user).first();
-    if (!u || !/^[0-9a-f]{64}$/.test(key) || await sha(u.salt + key) !== u.hash) return err('کد ملی یا رمز اشتباه است.', 401);
+    if (!await pwOk(u, key, env)) return err('کد ملی یا رمز اشتباه است.', 401);
+    await pwRehash(env, user, key, u).catch(() => {}); /* ارتقای شفاف هش قدیمی */
     if (!u.active) return err('دسترسی این کاربر غیرفعال شده است.', 403);
     const tok = randHex(32);
     await env.DB.batch([
@@ -152,11 +184,11 @@ export async function handleStaff(p, req, env, body, json, err, limited, ip) {
   /* تغییر رمز توسط خود همکار (با رمز فعلی) — بقیه دستگاه‌هایش خارج می‌شوند */
   if (p === '/staff/password' && req.method === 'POST') {
     const u = await env.DB.prepare('SELECT salt, hash FROM staff WHERE user = ?').bind(s.user).first();
-    if (!u || !/^[0-9a-f]{64}$/.test(body.old || '') || await sha(u.salt + body.old) !== u.hash) return err('رمز فعلی اشتباه است.');
+    if (!await pwOk(u, body.old, env)) return err('رمز فعلی اشتباه است.');
     if (!/^[0-9a-f]{64}$/.test(body.key || '') || body.key === body.old) return err('رمز جدید باید با رمز فعلی فرق داشته باشد.');
-    const salt = randHex(16), cur = await sha(env.SALT + auth[1]);
+    const nh = await newPwHash(body.key, env), cur = await sha(env.SALT + auth[1]);
     await env.DB.batch([
-      env.DB.prepare('UPDATE staff SET salt = ?, hash = ?, must_change = 0, reset_req = NULL WHERE user = ?').bind(salt, await sha(salt + body.key), s.user),
+      env.DB.prepare('UPDATE staff SET salt = ?, hash = ?, must_change = 0, reset_req = NULL WHERE user = ?').bind(nh.salt, nh.hash, s.user),
       env.DB.prepare('DELETE FROM sessions WHERE user = ? AND tok != ?').bind(s.user, cur)
     ]);
     return json({ ok: true });
@@ -173,9 +205,13 @@ export async function handleStaff(p, req, env, body, json, err, limited, ip) {
   if (p === '/staff/file' && req.method === 'POST') {
     const path = String(body.path || ''), b64 = String(body.b64 || '');
     if (!FILE_RE.test(path)) return err('مسیر فایل مجاز نیست.');
-    if (b64.length > 8e6) return err('فایل خیلی بزرگ است.');
+    if (!b64 || b64.length > 8e6 || !/^[A-Za-z0-9+/=\s]+$/.test(b64)) return err('فایل نامعتبر است.');
+    const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+    if (ext === 'pdf' && !path.startsWith('maps/')) return err('PDF فقط برای نقشه‌های شهری مجاز است.');
     const ok = defs.some(d => s.perms.has(d.key) && (d.files || []).some(f => path.startsWith(f)));
     if (!ok) return err('شما اجازه گذاشتن این فایل را ندارید.', 403);
+    let bytes; try { bytes = fromB64(b64.replace(/\s/g, '')); } catch (e) { return err('فایل نامعتبر است.'); }
+    if (!bytes.length || !sniffUpload(bytes, ext)) return err('محتوای فایل با پسوندش نمی‌خواند؛ فایل رد شد.');
     try { await ghPut(env, path, b64, 'Add file from admin panel (' + s.user + ')'); }
     catch (e) { return err(e.status === 422 ? 'فایلی با این نام از قبل هست.' : e.message, 400); }
     return json({ ok: true });
@@ -224,7 +260,7 @@ export async function handleUsers(p, req, env, body, json, err) {
     if (body.key != null && !/^[0-9a-f]{64}$/.test(body.key)) return err('رمز نامعتبر');
     if (!ex && !body.key) return err('برای کاربر جدید رمز بگذارید.');
     if (ex && body.isNew) return err('این نام کاربری قبلاً ساخته شده است.');
-    const salt = body.key ? randHex(16) : null, hash = body.key ? await sha(salt + body.key) : null;
+    const nh = body.key ? await newPwHash(body.key, env) : null, salt = nh ? nh.salt : null, hash = nh ? nh.hash : null;
     /* رمزی که مدیر می‌گذارد موقت است: همکار در اولین ورود باید عوضش کند (مگر مدیر خلافش را بخواهد) */
     const mc = body.mustChange === false ? 0 : 1;
     if (ex) {

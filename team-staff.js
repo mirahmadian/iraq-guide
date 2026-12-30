@@ -266,7 +266,7 @@ function renderBoard() {
 }
 
 /* ═════ نقشه ═════ */
-const LEAF = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
+const LEAF = 'vendor/leaflet/';
 function loadLeaflet() {
   if (window.L && L.map) return Promise.resolve();
   return new Promise((ok, no) => {

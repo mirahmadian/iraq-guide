@@ -98,7 +98,7 @@ function layIconPicker(t, i, color) {
     <div class="lay-imgs">
       ${(t.iconData || (t.icon.includes('/') && !LAY_PRESET_IMGS.some(x => x[0] === t.icon))) ? `<button class="on" title="آیکون آپلودشده">${layIconHTML(t)}</button>` : ''}
       ${LAY_PRESET_IMGS.map(([src, n]) => `<button class="${cur === src ? 'on' : ''}" onclick="layIconSet(${i},'${src}')" title="${n}"><img src="${src}" alt="${n}"></button>`).join('')}
-      <label class="add-row-btn" style="margin:0;cursor:pointer">📷 آپلود آیکون خودم<input type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden onchange="layIconUpload(${i},this)"></label>
+      <label class="add-row-btn" style="margin:0;cursor:pointer">📷 آپلود آیکون خودم<input type="file" accept="image/png,image/jpeg,image/webp" hidden onchange="layIconUpload(${i},this)"></label>
     </div>
     ${t.icon.includes('/') || t.iconData ? `<label class="fchk" style="padding:8px 0 0"><input type="checkbox" ${t.iconFull ? 'checked' : ''} onchange="layoutState.tiles[${i}].iconFull=this.checked;renderLayout()">
       <b>عکس کل کادر آیکون را پر کند (برای آیکون‌هایی که خودتان با زمینه رنگی طراحی کرده‌اید)</b></label>` : ''}

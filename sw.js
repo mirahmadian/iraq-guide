@@ -32,6 +32,8 @@ const STATIC = [
   'mgr.js',
   'mgr-lost.js',
   'face.js',
+  'vendor/face-api/face-api.js',
+  'vendor/qrcode.min.js',
   'wa.js',
   'rate.json',
   'rate-market.json',
@@ -118,6 +120,7 @@ self.addEventListener('message', e => {
 
 async function warmCache(urls) {
   const c = await caches.open(CACHE);
+  urls = (Array.isArray(urls) ? urls : []).filter(u => { try { return new URL(u, location.href).origin === location.origin; } catch { return false; } }).slice(0, 200);
   for (const u of urls) {
     try {
       if (await c.match(u)) continue;
