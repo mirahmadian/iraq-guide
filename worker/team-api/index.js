@@ -862,7 +862,8 @@ async function api(req, url, u) {
       }
       if (p === '/api/fm/hinfo/link' && m === 'POST') {
         const hid = String(b.hotel_id || '');
-        if (hid && !/^hotel-[\w-]{1,60}$/.test(hid)) fail(400, 'هتل نامعتبر است.');
+        /* فقط هتل‌های همان شهرِ مدیر ثابت قابل اتصال‌اند تا نتوان به هتل دیگری در شهر دیگر اشاره کرد */
+        if (hid && (!/^hotel-[\w-]{1,60}$/.test(hid) || !city || !hid.startsWith('hotel-' + city + '-'))) fail(400, 'هتل نامعتبر است.');
         if (!hid) await run('DELETE FROM hotel_link WHERE region_id = ? AND hotel = ?', reg.id, hotel);
         else await run('INSERT OR REPLACE INTO hotel_link (region_id, hotel, hotel_id, user_id, t) VALUES (?, ?, ?, ?, ?)', reg.id, hotel, hid, u.id, Date.now());
         return { ok: true };
@@ -871,7 +872,7 @@ async function api(req, url, u) {
       if (p === '/api/fm/hinfo/new' && m === 'POST') {
         /* هتلی که در فهرست اپ نیست: پیشنهاد افزودن */
         if (await one("SELECT 1 FROM hotel_sug WHERE field = 'new' AND hotel_name = ? AND city = ? AND status = 'pending'", hotel, city)) fail(400, 'افزودن این هتل قبلاً پیشنهاد شده و در انتظار تأیید است.');
-        await run("INSERT INTO hotel_sug (hotel_id, city, hotel_name, field, value, note, user_id, user_name, region_id, t) VALUES ('new', ?, ?, 'new', ?, ?, ?, ?, ?, ?)", city, hotel, JSON.stringify({ name: hotel }), stS(b.note, 300), u.id, u.name, reg.id, Date.now());
+        await run("INSERT INTO hotel_sug (hotel_id, city, hotel_name, field, value, note, user_id, user_name, region_id, t) VALUES ('new', ?, ?, 'new', ?, ?, ?, ?, ?, ?)", city, hotel, JSON.stringify({ name: hotel.replace(/[<>]/g, '') }), stS(b.note, 300).replace(/[<>]/g, ''), u.id, u.name, reg.id, Date.now());
         return { ok: true };
       }
       if (!link) fail(400, 'اول مشخص کنید این هتل در اپ کدام است.');
@@ -882,15 +883,15 @@ async function api(req, url, u) {
       if (p === '/api/fm/hinfo/sug' && m === 'POST') {
         const f = String(b.field || ''), now = Date.now();
         let value;
-        if (f === 'address' || f === 'addressAr' || f === 'nameEn') { value = stS(b.value, f === 'nameEn' ? 100 : 400); if (value.length < 3) fail(400, 'متن را کامل بنویسید.'); }
-        else if (f === 'phone') { const ph = String(b.value && b.value.phone || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^\d+]/g, ''); if (ph.replace(/\D/g, '').length < 8) fail(400, 'شماره‌ی تلفن را کامل بنویسید.'); value = { phone: ph, role: stS(b.value.role, 40) }; }
+        if (f === 'address' || f === 'addressAr' || f === 'nameEn') { value = stS(b.value, f === 'nameEn' ? 100 : 400); if (value.length < 3) fail(400, 'متن را کامل بنویسید.'); if (/[<>]/.test(value)) fail(400, 'متن نباید شامل علامت‌های < یا > باشد.'); }
+        else if (f === 'phone') { const ph = String(b.value && b.value.phone || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^\d+]/g, ''); if (ph.replace(/\D/g, '').length < 8) fail(400, 'شماره‌ی تلفن را کامل بنویسید.'); value = { phone: ph, role: stS(b.value.role, 40).replace(/[<>]/g, '') }; }
         else if (f === 'geo') { const la = +b.value?.lat, lo = +b.value?.lng, acc = +b.value?.acc || 0; if (!(la > 29 && la < 38 && lo > 38 && lo < 49)) fail(400, 'موقعیت در عراق نیست.'); if (acc > 150) fail(400, 'دقت موقعیت کم است؛ کنار پنجره یا جلوی در هتل دوباره امتحان کنید.'); value = { lat: Math.round(la * 1e6) / 1e6, lng: Math.round(lo * 1e6) / 1e6, acc: Math.round(acc) }; }
-        else if (f === 'fix') { const ff = String(b.value?.field || ''); if (!['address', 'addressAr', 'nameEn', 'phone', 'geo', 'photo'].includes(ff)) fail(400, 'مورد نامعتبر'); if (stS(b.note, 500).length < 3) fail(400, 'بنویسید چه چیزی اشتباه است.'); value = { field: ff, value: stS(b.value?.value, 400) }; }
+        else if (f === 'fix') { const ff = String(b.value?.field || ''); if (!['address', 'addressAr', 'nameEn', 'phone', 'geo', 'photo'].includes(ff)) fail(400, 'مورد نامعتبر'); if (stS(b.note, 500).length < 3) fail(400, 'بنویسید چه چیزی اشتباه است.'); value = { field: ff, value: stS(b.value?.value, 400).replace(/[<>]/g, '') }; }
         else if (f === 'photo') { if (!/^data:image\/(jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(String(b.photo || '')) || b.photo.length > 900000) fail(400, 'عکس نامعتبر یا خیلی بزرگ است.'); value = { cat: stS(b.value?.cat, 30) || 'سایر' };
           if ((await one("SELECT COUNT(*) AS n FROM hotel_sug WHERE hotel_id = ? AND field = 'photo' AND status = 'pending'", hid)).n >= 12) fail(400, 'برای این هتل ۱۲ عکس در انتظار تأیید است؛ بعد از بررسی، عکس‌های بیشتری بفرستید.'); }
         else fail(400, 'مورد نامعتبر');
         if (f !== 'photo' && f !== 'fix' && f !== 'phone' && await one("SELECT 1 FROM hotel_sug WHERE hotel_id = ? AND field = ? AND status = 'pending'", hid, f)) fail(400, 'برای این مورد قبلاً پیشنهادی فرستاده شده و در انتظار تأیید است.');
-        const r = await one('INSERT INTO hotel_sug (hotel_id, city, hotel_name, field, value, note, user_id, user_name, region_id, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', hid, city, hotel, f, JSON.stringify(value), stS(b.note, 500), u.id, u.name, reg.id, now);
+        const r = await one('INSERT INTO hotel_sug (hotel_id, city, hotel_name, field, value, note, user_id, user_name, region_id, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', hid, city, hotel, f, JSON.stringify(value), stS(b.note, 500).replace(/[<>]/g, ''), u.id, u.name, reg.id, now);
         if (f === 'photo') await run('INSERT INTO hsug_photo (sug_id, data) VALUES (?, ?)', r.id, b.photo);
         return { ok: true, id: r.id };
       }

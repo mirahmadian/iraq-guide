@@ -44,7 +44,7 @@ function ntcHTML(n, closable) {
     <span class="ntc-ic" aria-hidden="true">${ico('megaphone')}</span>
     <div class="ntc-body">${ntcText(n.text)}
       <div class="ntc-meta">${fresh ? '<span class="ntc-new">جدید</span>' : ''}<span>${ntcAgo(n.created)}</span></div></div>
-    ${closable ? `<button class="ntc-x" onclick="closeNotice('${escHtml(n.id)}')" aria-label="بستن اطلاعیه">${ico('x')}</button>` : ''}
+    ${closable ? `<button class="ntc-x" onclick="closeNotice(${jsArg(n.id)})" aria-label="بستن اطلاعیه">${ico('x')}</button>` : ''}
   </div>`;
 }
 function noticesHTML(c) {

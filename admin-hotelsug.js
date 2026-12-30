@@ -52,20 +52,22 @@ function hsugOpenHotel(city, i) {
   const c = document.getElementById('card-hotel-' + city); if (c && !c.classList.contains('open')) c.classList.add('open');
   if (hotelOpen[city] !== i) toggleHotel(city, i);
 }
+/* پاک‌سازی متن پیشنهاد کاربر پیش از ورود به داده‌های عمومی (لایهٔ دفاعی دوم؛ رندر هم escape می‌کند) */
+const hsugClean = x => String(x == null ? '' : x).replace(/[<>]/g, '');
 async function hsugApprove(id) {
   const r = (hsugRows || []).find(x => x.id === id); if (!r) return;
   const v = r.value || {};
   if (r.field === 'new') {
-    hotelState[r.city].push({ id: 'hotel-' + r.city + '-' + Date.now(), name: v.name || r.hotel_name, nameEn: '', code: '', address: '', addressAr: '', imgs: [], mapNeshanUrl: '', mapGoogleUrl: '', hidden: true, contacts: [] });
+    hotelState[r.city].push({ id: 'hotel-' + r.city + '-' + Date.now(), name: hsugClean(v.name || r.hotel_name), nameEn: '', code: '', address: '', addressAr: '', imgs: [], mapNeshanUrl: '', mapGoogleUrl: '', hidden: true, contacts: [] });
   } else {
     const x = hsugHotel(r.city, r.hotel_id); if (!x) return showToast('این هتل در فهرست پیدا نشد.');
     const h = x.h;
     if (r.field === 'address' || r.field === 'addressAr' || r.field === 'nameEn') {
       if (h[r.field] && !confirm(`الان این مقدار ثبت است:\n${h[r.field]}\n\nبا این جایگزین شود؟\n${v}`)) return;
-      h[r.field] = String(v);
+      h[r.field] = hsugClean(v);
     } else if (r.field === 'phone') {
       if (h.contacts.some(c => (c.phone || '').replace(/\D/g, '').slice(-9) === String(v.phone).replace(/\D/g, '').slice(-9))) showToast('این شماره از قبل بود.');
-      else { let ph = String(v.phone).replace(/[^\d]/g, ''), cc = '964'; if (ph.startsWith('00964')) ph = '0' + ph.slice(5); else if (ph.startsWith('964')) ph = '0' + ph.slice(3); h.contacts.push({ role: v.role || '', phone: ph, name: null, countryCode: cc }); }
+      else { let ph = String(v.phone).replace(/[^\d]/g, ''), cc = '964'; if (ph.startsWith('00964')) ph = '0' + ph.slice(5); else if (ph.startsWith('964')) ph = '0' + ph.slice(3); h.contacts.push({ role: hsugClean(v.role || ''), phone: ph, name: null, countryCode: cc }); }
     } else if (r.field === 'geo') {
       h.mapGoogleUrl = `https://www.google.com/maps/search/?api=1&query=${v.lat},${v.lng}`; h.geoOk = true;
     } else if (r.field === 'photo') {

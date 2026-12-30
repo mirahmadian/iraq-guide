@@ -6,7 +6,7 @@
   <title>راهنمای کاروان | عراق</title>
   <meta name="description" content="راهنمای دیجیتال مدیران کاروان در عراق – ستادها، درمانگاه‌ها، شماره‌های تماس">
   <meta name="theme-color" content="#FAF6EE">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-8ohCWdk8lVdeB5HnTMyjETR9ge8Joel+KZLOAAuvU6g='; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://hamyar-team.hamyar-karevan.workers.dev https://hamyar-reviews.hamyar-karevan.workers.dev; media-src 'self' blob: https://hamyar-team.hamyar-karevan.workers.dev https://hamyar-reviews.hamyar-karevan.workers.dev; font-src 'self' data:; connect-src 'self' https://api.github.com https://hamyar-reviews.hamyar-karevan.workers.dev https://hamyar-team.hamyar-karevan.workers.dev https://api.open-meteo.com https://air-quality-api.open-meteo.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-qBddEc1DbD/+RAwNeJm4EXeaMzPqXUhhq2kGem+Qwyk='; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://hamyar-team.hamyar-karevan.workers.dev https://hamyar-reviews.hamyar-karevan.workers.dev; media-src 'self' blob: https://hamyar-team.hamyar-karevan.workers.dev https://hamyar-reviews.hamyar-karevan.workers.dev; font-src 'self' data:; connect-src 'self' https://api.github.com https://hamyar-reviews.hamyar-karevan.workers.dev https://hamyar-team.hamyar-karevan.workers.dev https://api.open-meteo.com https://air-quality-api.open-meteo.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="کاروان عراق">
@@ -868,25 +868,44 @@ function routeUrl(googleUrl) {
   if (c) return 'https://www.google.com/maps/dir/?api=1&destination=' + c;
   return googleUrl || '';
 }
+/* فقط نشانی‌های بی‌خطر را برای href/src می‌پذیریم (جلوی javascript: و data: غیرتصویری را می‌گیرد) */
+function safeUrl(u, dataImg = false) {
+  const s = String(u == null ? '' : u).trim();
+  if (!s || /[\u0000-\u001f\u007f]/.test(s)) return '';
+  if (dataImg && /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(s)) return s;
+  if (/^(https?:|tel:|mailto:)/i.test(s)) return s;
+  if (/^(?![a-z][a-z0-9+.-]*:)(?!\/\/)(?!\\)/i.test(s)) return s;
+  return '';
+}
+/* مقدار امن برای قرار گرفتن داخل رشتهٔ جاوااسکریپت در یک attribute_html */
+function jsArg(v) {
+  return escHtml(JSON.stringify(String(v == null ? '' : v)).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
+}
+function cleanPhone(v) { return String(v == null ? '' : v).replace(/[^\d+]/g, '').slice(0, 20); }
+
 function mapRowHTML(neshan, google) {
-  const route = routeUrl(google);
-  if (!neshan && !google) return '';
+  const route = safeUrl(routeUrl(google));
+  const n = safeUrl(neshan), g = safeUrl(google);
+  if (!n && !g) return '';
   let h = '<div class="map-row">';
-  if (route) h += `<a href="${route}" target="_blank" rel="noopener" class="map-btn map-route">🧭 مسیریابی</a>`;
-  if (neshan) h += `<a href="${neshan}" target="_blank" rel="noopener" class="map-btn map-n">🗺️ نشان</a>`;
-  if (google) h += `<a href="${google}" target="_blank" rel="noopener" class="map-btn map-n">🌍 گوگل مپ</a>`;
+  if (route) h += `<a href="${escHtml(route)}" target="_blank" rel="noopener" class="map-btn map-route">🧭 مسیریابی</a>`;
+  if (n) h += `<a href="${escHtml(n)}" target="_blank" rel="noopener" class="map-btn map-n">🗺️ نشان</a>`;
+  if (g) h += `<a href="${escHtml(g)}" target="_blank" rel="noopener" class="map-btn map-n">🌍 گوگل مپ</a>`;
   return h + '</div>';
 }
 
 function avatarHTML(c, emoji, cls = '') {
-  if (c.photo) {
-    const cap = (c.name || c.role || '').replace(/"/g, '&quot;');
-    return `<button type="button" class="c-avatar has-photo ${cls}" data-photo="${c.photo}" data-cap="${cap}" aria-label="بزرگ‌نمایی تصویر ${cap}"><img src="${c.photo}" alt="" loading="lazy"></button>`;
+  const photo = safeUrl(c.photo, true);
+  if (photo) {
+    const capText = c.name || c.role || '', cap = escHtml(capText);
+    return `<button type="button" class="c-avatar has-photo ${escHtml(cls)}" data-photo="${escHtml(photo)}" data-cap="${cap}" aria-label="بزرگ‌نمایی تصویر ${cap}"><img src="${escHtml(photo)}" alt="" loading="lazy"></button>`;
   }
-  return `<div class="c-avatar ${cls}" aria-hidden="true">${USER_ICON}</div>`;
+  return `<div class="c-avatar ${escHtml(cls)}" aria-hidden="true">${USER_ICON}</div>`;
 }
 function openPhoto(src, cap) {
-  document.getElementById('photoImg').src = src;
+  const s = safeUrl(src, true);
+  if (!s) return;
+  document.getElementById('photoImg').src = s;
   document.getElementById('photoCap').textContent = cap || '';
   document.getElementById('photoOverlay').classList.add('open');
 }
@@ -898,25 +917,28 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closePhoto(); closeAbout(); closeMore(); } });
 
 function buildPhone(num, cc) {
-  return '+' + cc + (num.startsWith('0') ? num.slice(1) : num);
+  const n = String(num == null ? '' : num).replace(/[^\d]/g, '');
+  const c = String(cc == null ? '' : cc).replace(/[^\d]/g, '') || '964';
+  return '+' + c + (n.startsWith('0') ? n.slice(1) : n);
 }
 
 function contactHTML(c, avatarEmoji = '👤') {
   const intl = buildPhone(c.phone, c.countryCode);
+  const role = escHtml(c.role || ''), nm = escHtml(c.name || '');
   return `
   <div class="c-item">
     ${avatarHTML(c, avatarEmoji)}
     <div class="c-info">
-      <div class="c-role">${c.role}</div>
+      <div class="c-role">${role}</div>
       ${phoneHTML(c.phone)}
-      ${c.name ? `<div class="c-name">${c.name}</div>` : ''}
+      ${c.name ? `<div class="c-name">${nm}</div>` : ''}
     </div>
     <div class="c-acts">
-      <a href="tel:${intl}" class="act act-call" aria-label="تماس با ${c.role}" title="تماس">
+      <a href="tel:${intl}" class="act act-call" aria-label="تماس با ${role}" title="تماس">
         ${PHONE_ICON}
       </a>
       <a href="https://wa.me/${intl.replace('+','')}" target="_blank" rel="noopener"
-         class="act act-wa" aria-label="پیام واتساپ به ${c.role}" title="واتساپ">
+         class="act act-wa" aria-label="پیام واتساپ به ${role}" title="واتساپ">
         ${WA_ICON}
       </a>
     </div>
@@ -926,7 +948,7 @@ function contactHTML(c, avatarEmoji = '👤') {
 /* cityId لازم است تا هر شهر سرچ مستقل داشته باشد */
 function hotelSearchSection(cityId, hotels) {
   return `
-  <div class="hotel-search-wrap k-hotel" id="hotel-wrap-${cityId}">
+  <div class="hotel-search-wrap k-hotel" id="hotel-wrap-${escHtml(cityId)}">
     <div class="hotel-search-head">
       <div class="sec-ico ico-hotel" aria-hidden="true">🏨</div>
       <div class="sec-info"><h3>جستجوی هتل</h3></div>
@@ -936,12 +958,12 @@ function hotelSearchSection(cityId, hotels) {
       <span class="hotel-search-ico" aria-hidden="true">🔍</span>
       <input class="hotel-search-input" type="search"
              placeholder="نام یا کد هتل را بنویسید..."
-             oninput="hotelSearch(this,'${cityId}')"
+             oninput="hotelSearch(this,${jsArg(cityId)})"
              autocomplete="off" aria-label="جستجوی هتل">
-      <button class="hotel-search-clear" onclick="hotelClear('${cityId}')" aria-label="پاک کردن">✕</button>
+      <button class="hotel-search-clear" onclick="hotelClear(${jsArg(cityId)})" aria-label="پاک کردن">✕</button>
     </div>
-    <div class="hotel-dropdown" id="hotel-drop-${cityId}"></div>
-    <div class="hotel-detail"  id="hotel-detail-${cityId}"></div>
+    <div class="hotel-dropdown" id="hotel-drop-${escHtml(cityId)}"></div>
+    <div class="hotel-detail"  id="hotel-detail-${escHtml(cityId)}"></div>
   </div>`;
 }
 
@@ -951,19 +973,19 @@ const _hotelData = {};
 const HOTEL_PREVIEW = 5;
 
 function hotelThumb(h, cls = '', attrs = '') {
-  const first = hotelImages(h)[0];
+  const first = safeUrl(hotelImages(h)[0], true);
   return first
-    ? `<img class="hotel-thumb ${cls}" src="${first}" alt="" loading="lazy" ${attrs} onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'🏨',style:'font-size:22px'}))">`
+    ? `<img class="hotel-thumb ${escHtml(cls)}" src="${escHtml(first)}" alt="" loading="lazy" ${attrs} onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'🏨',style:'font-size:22px'}))">`
     : `<span style="font-size:22px" aria-hidden="true">🏨</span>`;
 }
 
 function hotelItemsHTML(cityId, list) {
   return list.map(h => `
-      <div class="hotel-drop-item" onclick="hotelSelect('${cityId}','${h.id.replace(/'/g,"\\'")}')">
+      <div class="hotel-drop-item" onclick="hotelSelect(${jsArg(cityId)},${jsArg(h.id)})">
         ${hotelThumb(h)}
         <div>
-          <div class="hotel-drop-name">${h.name}${h.code ? `<span class="hcode">کد ${faDigits(h.code)}</span>` : ''}${h.hidden ? '<span class="hcode" style="color:#c0392b;border-color:#c0392b">پنهان</span>' : ''}${rvMini(cityId, h.id)}</div>
-          ${h.nameEn ? `<div class="hotel-drop-sub">${h.nameEn}</div>` : ''}
+          <div class="hotel-drop-name">${escHtml(h.name)}${h.code ? `<span class="hcode">کد ${escHtml(faDigits(h.code))}</span>` : ''}${h.hidden ? '<span class="hcode" style="color:#c0392b;border-color:#c0392b">پنهان</span>' : ''}${rvMini(cityId, h.id)}</div>
+          ${h.nameEn ? `<div class="hotel-drop-sub">${escHtml(h.nameEn)}</div>` : ''}
         </div>
       </div>`).join('');
 }
@@ -976,7 +998,7 @@ function showDefaultHotels(cityId, all) {
   const list = all ? hotels : hotels.slice(0, HOTEL_PREVIEW);
   let html = `<div class="hotel-list-cap">${all ? 'همه هتل‌ها' : 'هتل‌ها'}</div>` + hotelItemsHTML(cityId, list);
   if (!all && hotels.length > HOTEL_PREVIEW) {
-    html += `<div class="hotel-more" onclick="showDefaultHotels('${cityId}', true)">
+    html += `<div class="hotel-more" onclick="showDefaultHotels(${jsArg(cityId)}, true)">
       نمایش همه هتل‌ها (${(hotels.length).toLocaleString('fa')}) ▾<br><small>یا نام هتل را در کادر بالا جستجو کنید</small></div>`;
   }
   drop.innerHTML = html;
@@ -1023,19 +1045,19 @@ function hotelSelect(cityId, hotelId) {
 
   let html = `
     <div class="hotel-detail-head">
-      <button class="hotel-detail-back" onclick="hotelClear('${cityId}')" aria-label="بازگشت">${CHEV_BACK}</button>
-      ${hotelThumb(hotel, 'lg', `onclick="openGallery('${cityId}','${hotel.id.replace(/'/g,"\\'")}')"`)}
-      <div class="hotel-detail-name">${hotel.name}</div>
-      <span class="badge badge-hotel">${hotel.code ? 'کد ' + faDigits(hotel.code) : 'هتل'}</span>
+      <button class="hotel-detail-back" onclick="hotelClear(${jsArg(cityId)})" aria-label="بازگشت">${CHEV_BACK}</button>
+      ${hotelThumb(hotel, 'lg', `onclick="openGallery(${jsArg(cityId)},${jsArg(hotel.id)})"`)}
+      <div class="hotel-detail-name">${escHtml(hotel.name)}</div>
+      <span class="badge badge-hotel">${hotel.code ? 'کد ' + escHtml(faDigits(hotel.code)) : 'هتل'}</span>
     </div>
     ${hotelMineBtn(cityId, hotel.id)}`;
 
   const cityOfHotel = CARAVAN_DATA.cities.find(c => c.id === cityId);
   if (cityOfHotel && cityOfHotel.map && cityOfHotel.map.image) {
     html += `
-    <button class="hotel-map-btn" onclick="openCityMap('${cityId}','${hotel.code || ''}')">
+    <button class="hotel-map-btn" onclick="openCityMap(${jsArg(cityId)},${jsArg(hotel.code || '')})">
       <span aria-hidden="true">🗺️</span>
-      <span>${hotel.code ? `پیدا کردن روی نقشه شهر (شماره ${faDigits(hotel.code)})` : 'نمایش نقشه شهر'}</span>
+      <span>${hotel.code ? `پیدا کردن روی نقشه شهر (شماره ${escHtml(faDigits(hotel.code))})` : 'نمایش نقشه شهر'}</span>
     </button>`;
   }
 
@@ -1045,15 +1067,15 @@ function hotelSelect(cityId, hotelId) {
       <div class="addr-ico" aria-hidden="true">📍</div>
       <div class="addr-body">
         <div class="addr-lbl">آدرس</div>
-        <div class="addr-txt">${hotel.address}</div>
+        <div class="addr-txt">${escHtml(hotel.address)}</div>
       </div>
     </div>`;
   }
 
-  const imgs = hotelImages(hotel);
+  const imgs = hotelImages(hotel).filter(x => safeUrl(x, true));
   if (imgs.length) {
     html += `
-    <button class="hotel-card-img-btn" onclick="openGallery('${cityId}','${hotel.id.replace(/'/g,"\\'")}')"
+    <button class="hotel-card-img-btn" onclick="openGallery(${jsArg(cityId)},${jsArg(hotel.id)})"
             aria-label="مشاهده تصاویر هتل">
       <span aria-hidden="true">🖼️</span>
       <span class="hc-txt">مشاهده تصاویر هتل${imgs.length > 1 ? ' (' + imgs.length.toLocaleString('fa') + ' تصویر)' : ''}</span>
@@ -1095,13 +1117,14 @@ let galIdx = 0, galCount = 0;
 function openGallery(cityId, hotelId) {
   const hotel = (_hotelData[cityId] || []).find(h => h.id === hotelId);
   if (!hotel) return;
-  const imgs = hotelImages(hotel);
+  const imgs = hotelImages(hotel).map(x => safeUrl(x, true)).filter(Boolean);
   if (!imgs.length) return;
   galIdx = 0; galCount = imgs.length;
   document.getElementById('cardModalTitle').textContent = hotel.name;
+  const hName = escHtml(hotel.name);
   document.getElementById('cardImgWrap').innerHTML = `
     <div class="gal" id="gal" onscroll="galScroll()">
-      ${imgs.map((src, i) => `<img src="${src}" alt="تصویر ${i + 1} از ${hotel.name}" loading="${i ? 'lazy' : 'eager'}" onerror="this.style.opacity=.25">`).join('')}
+      ${imgs.map((src, i) => `<img src="${escHtml(src)}" alt="تصویر ${i + 1} از ${hName}" loading="${i ? 'lazy' : 'eager'}" onerror="this.style.opacity=.25">`).join('')}
     </div>
     ${imgs.length > 1 ? `
     <button class="gal-nav gal-prev" onclick="galGo(-1)" aria-label="قبلی"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 5 16 12 9 19"/></svg></button>
@@ -1147,12 +1170,12 @@ document.addEventListener('DOMContentLoaded', () => {
 function sectionCard(opts) {
   const {id, kind, icoClass, icoEmoji, title, badge, badgeClass, address, mapNeshan, mapGoogle, contacts, banner} = opts;
   let html = `
-  <div class="sec-card k-${kind}" id="${id}">
+  <div class="sec-card k-${escHtml(kind)}" id="${escHtml(id)}">
     ${secBannerHTML(banner, title)}
     <div class="sec-head">
-      <div class="sec-ico ${icoClass}" aria-hidden="true">${icoEmoji}</div>
-      <div class="sec-info"><h3>${title}</h3></div>
-      <span class="badge ${badgeClass}">${badge}</span>
+      <div class="sec-ico ${escHtml(icoClass)}" aria-hidden="true">${icoEmoji}</div>
+      <div class="sec-info"><h3>${escHtml(title)}</h3></div>
+      <span class="badge ${escHtml(badgeClass)}">${escHtml(badge)}</span>
     </div>`;
 
   if (address) {
@@ -1161,7 +1184,7 @@ function sectionCard(opts) {
       <div class="addr-ico" aria-hidden="true">📍</div>
       <div class="addr-body">
         <div class="addr-lbl">آدرس</div>
-        <div class="addr-txt">${address}</div>
+        <div class="addr-txt">${escHtml(address)}</div>
       </div>
     </div>`;
   }
@@ -1182,10 +1205,10 @@ function sectionCard(opts) {
 function globalCardHTML(group, icon, kind) {
   if (!group || !group.contacts || !group.contacts.length) return '';
   return `
-  <div class="global-ins k-${kind}">
+  <div class="global-ins k-${escHtml(kind)}">
     <div class="global-ins-head">
-      <div class="global-ins-ico${icon.startsWith('<img') ? ' has-logo' : ''}" aria-hidden="true">${icon}</div>
-      <div class="global-ins-title">${group.title}</div>
+      <div class="global-ins-ico${String(icon).startsWith('<img') ? ' has-logo' : ''}" aria-hidden="true">${icon}</div>
+      <div class="global-ins-title">${escHtml(group.title)}</div>
     </div>
     <div class="contacts" role="list">${group.contacts.map(c => contactHTML(c)).join('')}</div>
   </div>`;
@@ -1387,7 +1410,8 @@ function toggleEmergency() {
    COPY
 ══════════════════════════════════════════ */
 function phoneHTML(num) {
-  return `<button type="button" class="c-phone" dir="ltr" onclick="copyNum('${num}',this)" aria-label="کپی شماره ${num}" title="لمس برای کپی">${num}${COPY_ICON}</button>`;
+  const p = escHtml(num);
+  return `<button type="button" class="c-phone" dir="ltr" onclick="copyNum(this.dataset.num,this)" data-num="${p}" aria-label="کپی شماره ${p}" title="لمس برای کپی">${p}${COPY_ICON}</button>`;
 }
 function copyNum(num, btn) {
   navigator.clipboard.writeText(num).then(() => {
@@ -1470,9 +1494,9 @@ searchInput.addEventListener('input', () => {
       <div class="c-item">
         ${avatarHTML(c, '👤')}
         <div class="c-info">
-          <div class="c-role">${c.cityName} · ${c.role}</div>
+          <div class="c-role">${escHtml(c.cityName)} · ${escHtml(c.role)}</div>
           ${phoneHTML(c.phone)}
-          ${c.name ? `<div class="c-name">${c.name}</div>` : ''}
+          ${c.name ? `<div class="c-name">${escHtml(c.name)}</div>` : ''}
         </div>
         <div class="c-acts">
           <a href="tel:${intl}" class="act act-call" aria-label="تماس">${PHONE_ICON}</a>

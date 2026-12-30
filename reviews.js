@@ -76,7 +76,7 @@ function rvFetch(path, body) {
 /* ستاره‌های کوچک در فهرست هتل‌ها */
 function rvMini(cityId, hotelId) {
   const s = rvSum[cityId + '/' + hotelId];
-  return `<span class="rv-mini" data-rvh="${cityId}/${hotelId}">${s ? `★ ${rvNum(s[0])} <small>(${faDigits(s[1])})</small>` : ''}</span>`;
+  return `<span class="rv-mini" data-rvh="${escHtml(cityId + '/' + hotelId)}">${s ? `★ ${rvNum(s[0])} <small>(${faDigits(s[1])})</small>` : ''}</span>`;
 }
 function rvLoadSummary() {
   return fetch(RV_API + '/summary').then(r => r.ok ? r.json() : null).then(j => {
@@ -101,7 +101,7 @@ function rvDate(ts) {
 
 /* جای بخش نظرها در صفحه هتل — بعد از ساخته شدن، rvLoad آن را پر می‌کند */
 function rvBoxHTML(cityId, hotelId) {
-  return `<div class="divider-lbl">امتیاز و نظر زائران</div><div class="rv" id="rv-box" data-h="${cityId}/${hotelId}"><div class="sr-empty">در حال دریافت نظرها…</div></div>`;
+  return `<div class="divider-lbl">امتیاز و نظر زائران</div><div class="rv" id="rv-box" data-h="${escHtml(cityId + '/' + hotelId)}"><div class="sr-empty">در حال دریافت نظرها…</div></div>`;
 }
 function rvLoad(cityId, hotelId) {
   const h = cityId + '/' + hotelId;
@@ -113,7 +113,7 @@ function rvLoad(cityId, hotelId) {
     rvRender();
   }).catch(() => {
     const box = document.getElementById('rv-box');
-    if (box && box.dataset.h === h) box.innerHTML = `<div class="sr-empty">برای دیدن و ثبت نظرها اینترنت لازم است.<br><button class="rv-link" onclick="rvLoad('${cityId}','${hotelId}')">🔄 تلاش دوباره</button></div>`;
+    if (box && box.dataset.h === h) box.innerHTML = `<div class="sr-empty">برای دیدن و ثبت نظرها اینترنت لازم است.<br><button class="rv-link" onclick="rvLoad(${jsArg(cityId)},${jsArg(hotelId)})">🔄 تلاش دوباره</button></div>`;
   });
 }
 

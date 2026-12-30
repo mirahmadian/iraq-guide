@@ -32,7 +32,7 @@ function siteBannerHTML() {
   const b = siteBannerData();
   if (!b || !b.top) return '';
   const title = b.title || (CARAVAN_DATA.site || {}).appTitle || '';
-  return `<button type="button" class="site-banner" onclick="openPhoto('${escHtml(b.image)}','')" aria-label="نمایش بنر ${escHtml(title)}">
+  return `<button type="button" class="site-banner" onclick="openPhoto(${jsArg(b.image)},'')" aria-label="نمایش بنر ${escHtml(title)}">
     <img src="${escHtml(b.image)}" alt="">
     <span><b>${escHtml(title)}</b><small>برای دیدن بنر لمس کنید</small></span>
   </button>`;
@@ -68,5 +68,5 @@ function showSplash(force) {
   const giveUp = setTimeout(close, 1500);
   img.onload = () => { clearTimeout(giveUp); sp.classList.add('ready'); setTimeout(close, 2800); };
   img.onerror = close;
-  img.src = b.image;
+  img.src = safeUrl(b.image, true) || '';
 }

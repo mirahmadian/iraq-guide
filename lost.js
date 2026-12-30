@@ -124,8 +124,8 @@ function lostSetHotel(cityId, hotelId, btn) {
   showToast(on ? 'از «هتل من» برداشته شد' : '✓ هتل شما ثبت شد — در «گم شده‌ام» نشان داده می‌شود');
 }
 function hotelMineBtn(cityId, hotelId) {
-  const on = myInfo().hotels[cityId] === hotelId, id = hotelId.replace(/'/g, "\\'");
-  return `<button class="hotel-mine ${on ? 'on' : ''}" onclick="lostSetHotel('${cityId}','${id}',this)">${on ? '✓ هتل من (برای کارت «گم شده‌ام»)' : '🏨 این هتل من است'}</button>`;
+  const on = myInfo().hotels[cityId] === hotelId;
+  return `<button class="hotel-mine ${on ? 'on' : ''}" onclick="lostSetHotel(${jsArg(cityId)},${jsArg(hotelId)},this)">${on ? '✓ هتل من (برای کارت «گم شده‌ام»)' : '🏨 این هتل من است'}</button>`;
 }
 
 function lostLocate() {
