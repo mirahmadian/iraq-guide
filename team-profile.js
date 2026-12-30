@@ -18,6 +18,12 @@ const FIELDS = SECTIONS.flatMap(s => s[1]);
 const REQUIRED = FIELDS.filter(f => !f[0].startsWith('note_'));
 const filled = v => Array.isArray(v) ? v.length > 0 : !!String(v ?? '').trim();
 const percent = d => Math.round(REQUIRED.filter(f => filled(d[f[0]])).length * 100 / REQUIRED.length);
+const missing = d => REQUIRED.filter(f => !filled(d[f[0]]));
+/* «مانده‌ها» به تفکیک بخش */
+const missingHtml = d => {
+  const rows = SECTIONS.map(s => [s[0], s[1].filter(f => !f[0].startsWith('note_') && !filled(d[f[0]]))]).filter(r => r[1].length);
+  return rows.length ? `<details class="hp-miss"><summary>❗ ${fa(missing(d).length)} مورد تکمیل نشده — برای دیدن بزنید</summary>${rows.map(r => `<p><b>${r[0]} (${fa(r[1].length)}):</b> ${r[1].map(f => f[1]).join('، ')}</p>`).join('')}</details>` : '<p>✅ همه‌ی موارد تکمیل شده است.</p>';
+};
 const STATUS = { new: '⚪ شروع نشده', draft: '✏️ در حال تکمیل', submitted: '⏳ در انتظار تأیید', returned: '↩️ برگشت داده شده', approved: '✅ تأیید شده' };
 
 let box, D, H, timer, sending = null, direct = false;
@@ -28,7 +34,12 @@ const setPending = (x, k = pKey()) => { try { Object.keys(x).length ? localStora
 let mem = {};
 function change(k, v) { H.data[k] = v; mem[k] = v; setPending(mem); state('در حال ذخیره…'); clearTimeout(timer); timer = setTimeout(flush, 900); progress(); }
 function state(t) { const el = box.querySelector('#hp-state'); if (el) el.textContent = t; }
-function progress() { const el = box.querySelector('#hp-pct'); if (el) el.textContent = fa(percent(H.data)) + '٪ تکمیل'; }
+function progress() {
+  const el = box.querySelector('#hp-pct'); if (el) el.textContent = fa(percent(H.data)) + '٪ تکمیل';
+  const m = box.querySelector('#hp-missing');
+  if (m) { const open = m.querySelector('details')?.open; m.innerHTML = missingHtml(H.data); if (open && m.querySelector('details')) m.querySelector('details').open = true; }
+  box.querySelectorAll('[data-sec]').forEach(x => { const n = SECTIONS[+x.dataset.sec][1].filter(f => !f[0].startsWith('note_') && !filled(H.data[f[0]])).length; x.textContent = n ? ` — ${fa(n)} مانده` : ' ✅'; });
+}
 async function flush() {
   clearTimeout(timer);
   if (sending) await sending;
@@ -57,7 +68,7 @@ function list() {
   box.innerHTML = `<div class="hp-head"><b>📋 شناسنامه هتل‌ها</b>${btn('close', 'بستن', 'small')}</div>
     ${D.canSetApprover ? `<label class="hp-f hp-card"><span>👤 تأییدکننده‌ی نهایی</span><select id="hp-approver"><option value="">انتخاب کنید…</option>${D.users.map(x => `<option value="${x.id}" ${x.id === D.approver ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
     <input id="hp-q" placeholder="جستجوی هتل یا منطقه…">
-    ${items.map(h => `<button type="button" class="hp-row" data-i="${D.items.indexOf(h)}"><b>${esc(h.hotel)}</b><span>${esc(h.city)} · ${esc(h.region)}</span><span>${STATUS[h.status]} · ${fa(percent(h.data))}٪</span></button>`).join('') || '<div class="hp-card">هتلی برای شما ثبت نشده است.</div>'}`;
+    ${items.map(h => `<button type="button" class="hp-row" data-i="${D.items.indexOf(h)}"><b>${esc(h.hotel)}</b><span>${esc(h.city)} · ${esc(h.region)}</span><span>${STATUS[h.status]} · ${fa(percent(h.data))}٪ · ${fa(missing(h.data).length)} مورد مانده</span></button>`).join('') || '<div class="hp-card">هتلی برای شما ثبت نشده است.</div>'}`;
   box.querySelector('#hp-q').addEventListener('input', e => box.querySelectorAll('.hp-row').forEach(r => r.hidden = !r.textContent.includes(e.target.value.trim())));
   const sel = box.querySelector('#hp-approver');
   if (sel) sel.addEventListener('change', async () => { if (!sel.value) return; try { await api('/api/profile/approver', { body: { id: +sel.value } }); toast('تأییدکننده ثبت شد.'); await load(); } catch (e) { toast(e.message, true); } });
@@ -68,7 +79,8 @@ function detail() {
   box.innerHTML = `<div class="hp-head"><b>${esc(H.hotel)}</b>${btn('back', 'بازگشت', 'small')}</div>
     <div class="hp-card"><span>${esc(H.city)} · ${esc(H.region)}</span><br>${STATUS[H.status]} · <span id="hp-pct"></span> <span id="hp-state"></span>
     ${H.note ? `<p class="hp-note">دلیل برگشت: ${esc(H.note)}</p>` : ''}${H.ok_name ? `<p>تأیید: ${esc(H.ok_name)} — ${fmtTs(H.ok_t)}</p>` : ''}${H.by_name ? `<p>آخرین ویرایش: ${esc(H.by_name)}</p>` : ''}</div>
-    ${SECTIONS.map((s, i) => `<details class="hp-card" ${i ? '' : 'open'}><summary>${s[0]}</summary>${s[1].map(field).join('')}</details>`).join('')}
+    <div class="hp-card" id="hp-missing"></div>
+    ${SECTIONS.map((s, i) => `<details class="hp-card" ${i ? '' : 'open'}><summary>${s[0]}<small data-sec="${i}"></small></summary>${s[1].map(field).join('')}</details>`).join('')}
     <div class="hp-actions">${review ? `${btn('ok', '✅ تأیید نهایی')}${btn('return', '↩️ برگشت برای اصلاح')}` : ''}
     ${H.canEdit && ['draft', 'returned'].includes(H.status) || H.canEdit && H.status === 'new' ? btn('submit', '📤 ارسال برای تأیید') : ''}${btn('print', '🖨️ چاپ / PDF')}</div>`;
   progress();
