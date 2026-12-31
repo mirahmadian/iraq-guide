@@ -1,0 +1,10 @@
+diff --git a/README.md b/README.md
+index f3e31f2..ee72f87 100644
+--- a/README.md
++++ b/README.md
+@@ -89,3 +89,5 @@ https://USERNAME.github.io/iraq-guide/
+ - 📲 قابل نصب به عنوان اپ
+ - 📡 کار بدون اینترنت (آفلاین)
+ - 📱 QR کد داخل برنامه
++
++<!-- آزمایش ابزار اعمال اصلاحات -->
